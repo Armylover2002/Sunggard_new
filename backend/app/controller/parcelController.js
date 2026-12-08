@@ -20,6 +20,7 @@ import {
   fetchAvailableParcelsForRider,
   fetchOpenBookingsForRider,
   startQueuedParcel,
+  findRunningJobs,
   hideQueuedRiderLocation,
   fetchParcelsForSeller,
   cancelParcelSearch,
@@ -46,6 +47,7 @@ import {
 import { activatePorterBookingAfterPayment } from "../services/porter/porterDispatchService.js";
 import { getCancellationTotals, getRefundSummaryByParcel } from "../services/porter/porterRefundService.js";
 import { cancelAcceptedParcel, quoteCancellation } from "../services/parcelCancellationService.js";
+import { startBlockReason } from "../utils/parcelStartRule.js";
 import {
   assertWalletCovers,
   payBookingFromWallet,
@@ -1815,6 +1817,11 @@ export const adminAssignRider = async (req, res) => {
     const previousStatus = parcel.status;
     parcel.deliveryPartnerId = riderId;
     parcel.status = "ACCEPTED";
+    // Admin assignment starts the job directly, unless that would run it next
+    // to an express delivery; then it waits in the rider's list.
+    const mustWait = Boolean(startBlockReason(await findRunningJobs(rider._id, parcel._id), parcel));
+    parcel.isQueued = mustWait;
+    parcel.queuedAt = mustWait ? new Date() : null;
     parcel.acceptedAt = new Date();
     parcel.searchExpiresAt = null;
     parcel.searchMeta = undefined;

@@ -21,11 +21,13 @@ import { NOTIFICATION_EVENTS } from "../modules/notifications/notification.const
 import { getRedisClient } from "../config/redis.js";
 import {
   getMaxQueuedJobs,
+  ACTIVE_PARCEL,
   getRiderJobLoad,
   getRiderJobLoads,
   riderCapacity,
   markDeliveryPartnerBusy,
 } from "./deliveryBusyService.js";
+import { startBlockReason } from "../utils/parcelStartRule.js";
 import { recordParcelEvent, PARCEL_EVENT_ACTOR } from "./parcelEventService.js";
 import { assertRiderCanTakeJobs } from "./porter/riderCashLimitService.js";
 
@@ -1262,11 +1264,22 @@ export function hideQueuedRiderLocation(parcel) {
   return plain;
 }
 
+/** The rider's deliveries that are running now (not waiting), except `excludeId`. */
+export function findRunningJobs(deliveryOid, excludeId) {
+  return Parcel.find({
+    deliveryPartnerId: deliveryOid,
+    status: { $in: ACTIVE_PARCEL },
+    isQueued: { $ne: true },
+    _id: { $ne: excludeId },
+  })
+    .select("deliverySpeed")
+    .lean();
+}
+
 /**
- * Rider taps Start on a job from their waiting list. Only allowed once the
- * job they were working is finished, so a rider is only ever live on one
- * delivery and the customer's tracking only begins when the rider is
- * actually heading their way.
+ * Rider taps Start on a job from their waiting list. Several normal couriers
+ * may run together; an express one runs alone (see utils/parcelStartRule.js).
+ * The customer's tracking only begins once their job is started.
  */
 export async function startQueuedParcel(deliveryId, parcelId) {
   const deliveryOid = toDeliveryObjectId(deliveryId);
@@ -1277,7 +1290,7 @@ export async function startQueuedParcel(deliveryId, parcelId) {
   }
 
   const parcel = await Parcel.findById(parcelId)
-    .select("deliveryPartnerId status isQueued")
+    .select("deliveryPartnerId status isQueued deliverySpeed")
     .lean();
   if (!parcel || String(parcel.deliveryPartnerId) !== String(deliveryOid)) {
     const err = new Error("Courier not found");
@@ -1289,13 +1302,14 @@ export async function startQueuedParcel(deliveryId, parcelId) {
     return { parcel: current, alreadyStarted: true };
   }
 
-  const { activeCount } = await getRiderJobLoad(deliveryOid);
-  if (activeCount > 0) {
-    const err = new Error("Finish your current delivery before starting the next one.");
+  const refuse = (reason) => {
+    const err = new Error(reason);
     err.statusCode = 409;
     err.code = "ACTIVE_JOB_IN_PROGRESS";
-    throw err;
-  }
+    return err;
+  };
+  const blockedBy = startBlockReason(await findRunningJobs(deliveryOid, parcelId), parcel);
+  if (blockedBy) throw refuse(blockedBy);
 
   // Payout distance is measured from where the rider actually sets off,
   // not from wherever they happened to be when they queued it.
@@ -1327,6 +1341,14 @@ export async function startQueuedParcel(deliveryId, parcelId) {
     const err = new Error("This courier can no longer be started.");
     err.statusCode = 409;
     throw err;
+  }
+
+  // Two Starts tapped at once can both pass the check above; look again now
+  // that this one is running, and put it back if the express rule is broken.
+  const clash = startBlockReason(await findRunningJobs(deliveryOid, parcelId), parcel);
+  if (clash) {
+    await Parcel.updateOne({ _id: parcelId }, { $set: { isQueued: true } });
+    throw refuse(clash);
   }
 
   await markDeliveryPartnerBusy(deliveryOid);

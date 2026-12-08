@@ -57,6 +57,7 @@ const ParcelTaskPage = () => {
   const [otp, setOtp] = useState("");
   const [pickupProofUrl, setPickupProofUrl] = useState("");
   const [parcel, setParcel] = useState(null);
+  const [runningJobs, setRunningJobs] = useState([]);
   const [routeData, setRouteData] = useState(null);
   const [routeLoading, setRouteLoading] = useState(false);
   const [mapInstance, setMapInstance] = useState(null);
@@ -142,6 +143,8 @@ const ParcelTaskPage = () => {
         return;
       }
       setParcel(match);
+      // Other started couriers, for switching between them.
+      setRunningJobs(list.filter((p) => !p.isQueued && !["DELIVERED", "CANCELLED"].includes(p.status)));
     } catch (error) {
       if (!silent) toast.error("Failed to load courier task");
       navigate("/delivery/dashboard");
@@ -829,6 +832,28 @@ const ParcelTaskPage = () => {
                 {saving ? "Updating..." : statusStep.label}
               </button>
             </div>
+          )}
+
+          {runningJobs.length > 1 && (
+            <nav aria-label="Running couriers" className="mt-2 flex gap-2 overflow-x-auto">
+              {runningJobs.map((job) => {
+                const current = String(job._id) === String(parcelId);
+                return (
+                  <button
+                    key={job._id}
+                    type="button"
+                    aria-current={current ? "page" : undefined}
+                    onClick={() => !current && navigate(`/delivery/parcel-task/${job._id}`, { replace: true })}
+                    className={`shrink-0 rounded-xl border px-3 py-2 text-left text-[11px] font-black ${current ? "border-primary bg-primary text-white" : "border-slate-200 bg-white text-slate-700"}`}
+                  >
+                    #{String(job._id).slice(-6).toUpperCase()}
+                    <span className="block max-w-[120px] truncate font-semibold opacity-80">
+                      {job.pickupAddress?.name || job.status}
+                    </span>
+                  </button>
+                );
+              })}
+            </nav>
           )}
 
           {(completed || cancelled) && (

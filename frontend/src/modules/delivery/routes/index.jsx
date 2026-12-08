@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { Routes, Route, Navigate } from "react-router-dom";
+import { Routes, Route, Navigate, useParams } from "react-router-dom";
 import DeliveryLayout from "../layout/DeliveryLayout";
 import { setActiveRole, ROLES } from "@core/auth/activeRoleStore";
 import Splash from "../pages/Splash";
@@ -28,6 +28,9 @@ import NotFoundPage from "@shared/components/NotFoundPage";
 import DeliveryPrivacyPage from "../pages/DeliveryPrivacyPage";
 import DeliveryTermsPage from "../pages/DeliveryTermsPage";
 import DeliveryAboutPage from "../pages/DeliveryAboutPage";
+
+// Remount per courier, so one job's OTP or photo never carries over to another.
+const KeyedParcelTask = () => <ParcelTaskPage key={useParams().parcelId} />;
 
 const DeliveryRoutes = () => {
   useEffect(() => {
@@ -62,7 +65,7 @@ const DeliveryRoutes = () => {
         <Route path="profile/terms" element={<DeliveryTermsPage />} />
         <Route path="profile/about" element={<DeliveryAboutPage />} />
         <Route path="notifications" element={<Notifications />} />
-        <Route path="parcel-task/:parcelId" element={<ParcelTaskPage />} />
+        <Route path="parcel-task/:parcelId" element={<KeyedParcelTask />} />
         <Route path="open-bookings" element={<OpenBookings />} />
         <Route path="/" element={<Navigate to="dashboard" replace />} />
       </Route>

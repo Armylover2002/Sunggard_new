@@ -68,6 +68,7 @@ jest.unstable_mockModule("../app/modules/notifications/notification.emitter.js",
 }));
 
 jest.unstable_mockModule("../app/services/deliveryBusyService.js", () => ({
+  ACTIVE_PARCEL: ["ACCEPTED", "RIDER_ASSIGNED", "PICKUP_REACHED", "PICKED_UP", "OUT_FOR_DELIVERY"],
   getRiderJobLoad: jest.fn(async (id) =>
     (await jest.fn(async () => false)(id)) ? { activeCount: 1, queuedCount: 0 } : { activeCount: 0, queuedCount: 0 },
   ),

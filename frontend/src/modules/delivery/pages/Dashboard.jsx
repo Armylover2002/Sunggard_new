@@ -25,6 +25,7 @@ import { useAuth } from "@core/context/AuthContext";
 import { deliveryApi } from "../services/deliveryApi";
 import CashLimitBanner from "../components/CashLimitBanner";
 import { parcelApi } from "../../customer/services/parcelApi";
+import { startBlockReason } from "../utils/parcelStartRule";
 import { onParcelAssigned } from "@/core/services/orderSocket";
 import { createSocketTokenReader } from "@core/utils/authStorage";
 import { STORAGE_KEYS } from "@core/utils/storage";
@@ -37,7 +38,7 @@ const Dashboard = () => {
   const { user, refreshUser } = useAuth();
   const [isOnline, setIsOnline] = useState(user?.isOnline || false);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [assignedParcel, setAssignedParcel] = useState(null);
+  const [activeParcels, setActiveParcels] = useState([]);
   // Jobs accepted while already on a delivery, oldest first; started by tap.
   const [waitingParcels, setWaitingParcels] = useState([]);
   const [startingId, setStartingId] = useState(null);
@@ -110,7 +111,7 @@ const Dashboard = () => {
       const open = list.filter(
         (p) => p.status && !["DELIVERED", "CANCELLED"].includes(p.status),
       );
-      setAssignedParcel(open.find((p) => !p.isQueued) || null);
+      setActiveParcels(open.filter((p) => !p.isQueued));
       setWaitingParcels(
         open
           .filter((p) => p.isQueued)
@@ -121,7 +122,7 @@ const Dashboard = () => {
           ),
       );
     } catch {
-      setAssignedParcel(null);
+      setActiveParcels([]);
       setWaitingParcels([]);
     } finally {
       assignedParcelRequestRef.current.inFlight = false;
@@ -155,8 +156,9 @@ const Dashboard = () => {
 
   const handleStartWaiting = async (parcel) => {
     if (startingId) return;
-    if (assignedParcel) {
-      toast.error("Finish your current delivery before starting the next one.");
+    const blockedBy = startBlockReason(activeParcels, parcel);
+    if (blockedBy) {
+      toast.error(blockedBy);
       return;
     }
     const parcelId = String(parcel._id);
@@ -334,8 +336,8 @@ const Dashboard = () => {
             afternoon: the feed comes back empty either way. */}
         {isOnline && <CashLimitBanner className="mb-3" />}
 
-        {assignedParcel && (
-          <Card className="bg-brand-50/50 border border-brand-100 shadow-sm">
+        {activeParcels.map((assignedParcel) => (
+          <Card key={assignedParcel._id} className="bg-brand-50/50 border border-brand-100 shadow-sm">
             <div className="flex items-center justify-between gap-3">
               <div>
                 <p className="text-[10px] font-black uppercase tracking-wider text-brand-600">
@@ -403,7 +405,7 @@ const Dashboard = () => {
               </Button>
             </div>
           </Card>
-        )}
+        ))}
 
         {waitingParcels.length > 0 && (
           <Card className="bg-white border border-amber-100 shadow-sm">
@@ -413,9 +415,10 @@ const Dashboard = () => {
                 Waiting ({waitingParcels.length})
               </p>
             </div>
-            {assignedParcel && (
+            {activeParcels.length > 0 && (
               <p className="text-xs text-slate-500 mb-3">
-                Finish your current delivery, then start the next one.
+                {startBlockReason(activeParcels, null) ||
+                  "You can start more normal couriers now. Express couriers run alone."}
               </p>
             )}
             <div className="space-y-3">
@@ -432,6 +435,11 @@ const Dashboard = () => {
                       <p className="text-sm font-bold text-slate-900 truncate">
                         {parcel.pickupAddress?.fullAddress || "Pickup location"}
                       </p>
+                      {parcel.deliverySpeed === "express" && (
+                        <span className="inline-flex rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider text-amber-800">
+                          Express
+                        </span>
+                      )}
                       {String(parcel.paymentMethod).toUpperCase() === "COD" && (
                         <p className="text-xs font-black text-amber-700 mt-0.5">
                           Collect COD ₹
@@ -444,7 +452,7 @@ const Dashboard = () => {
                     <Button
                       variant="primary"
                       size="sm"
-                      disabled={Boolean(assignedParcel) || Boolean(startingId)}
+                      disabled={Boolean(startBlockReason(activeParcels, parcel)) || Boolean(startingId)}
                       onClick={() => handleStartWaiting(parcel)}
                       className="h-9 px-3 text-[11px] font-black uppercase tracking-wider shrink-0">
                       <Play size={12} className="mr-1" />
@@ -557,7 +565,7 @@ const Dashboard = () => {
                 Go online to start receiving courier jobs and earning money.
               </p>
             </motion.div>
-          ) : !assignedParcel ? (
+          ) : !activeParcels.length ? (
             <motion.div
               key="searching"
               initial={{ opacity: 0 }}

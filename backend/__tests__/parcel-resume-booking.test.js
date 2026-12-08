@@ -74,6 +74,7 @@ jest.unstable_mockModule("../app/services/parcelWorkflowService.js", () => ({
   fetchAvailableParcelsForRider: jest.fn(),
   fetchOpenBookingsForRider: jest.fn(),
   startQueuedParcel: jest.fn(),
+  findRunningJobs: jest.fn(async () => []),
   hideQueuedRiderLocation: jest.fn((p) => p),
   fetchParcelsForSeller: jest.fn(),
   cancelParcelSearch: jest.fn(),
