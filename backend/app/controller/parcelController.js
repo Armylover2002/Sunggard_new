@@ -44,7 +44,8 @@ import {
   refundBookingPayment,
 } from "../services/porter/porterPaymentService.js";
 import { activatePorterBookingAfterPayment } from "../services/porter/porterDispatchService.js";
-import { getRefundSummaryByParcel } from "../services/porter/porterRefundService.js";
+import { getCancellationTotals, getRefundSummaryByParcel } from "../services/porter/porterRefundService.js";
+import { cancelAcceptedParcel, quoteCancellation } from "../services/parcelCancellationService.js";
 import {
   assertWalletCovers,
   payBookingFromWallet,
@@ -1334,13 +1335,14 @@ export const cancelParcelByCustomer = async (req, res) => {
       return handleResponse(res, 403, "You are not authorized for this courier");
     }
 
-    // Once a delivery partner has accepted, cancel is not allowed.
+    // After acceptance a cancellation charge applies, if the admin allows it.
     if (parcel.deliveryPartnerId) {
-      return handleResponse(
-        res,
-        409,
-        "Courier cannot be cancelled after a delivery partner has accepted the request",
-      );
+      const outcome = await cancelAcceptedParcel({
+        parcel,
+        customerId: req.user.id,
+        acceptedChargePercent: req.body?.acceptedChargePercent,
+      });
+      return handleResponse(res, outcome.status, outcome.message, outcome.result);
     }
 
     if (!["REQUESTED", "SEARCHING"].includes(parcel.status)) {
@@ -1450,6 +1452,27 @@ export const cancelParcelByCustomer = async (req, res) => {
 /* ==========================================================================
    ADMIN CONTROLLERS
    ========================================================================== */
+
+/** Customer: what cancelling right now would cost. Moves no money. */
+export const getCancelPreview = async (req, res) => {
+  try {
+    const parcel = await Parcel.findById(req.params.parcelId);
+    if (!parcel || String(parcel.customerId) !== String(req.user.id)) {
+      return handleResponse(res, 404, "Courier not found");
+    }
+    // Before a rider accepts, cancelling is free and always allowed.
+    if (!parcel.deliveryPartnerId && ["REQUESTED", "SEARCHING"].includes(parcel.status)) {
+      return handleResponse(res, 200, "Cancellation preview", {
+        allowed: true,
+        percent: 0,
+        chargeAmount: 0,
+      });
+    }
+    return handleResponse(res, 200, "Cancellation preview", await quoteCancellation(parcel));
+  } catch (error) {
+    return handleResponse(res, 500, error.message);
+  }
+};
 
 export const adminGetParcels = async (req, res) => {
   try {
@@ -1639,6 +1662,10 @@ export const adminApproveParcelLateRefund = async (req, res) => {
     }
     if (String(parcel.lateRefundRequest?.status || "none") !== "requested") {
       return handleResponse(res, 400, "No pending late refund request for this courier");
+    }
+    // A cancelled courier has already been refunded; paying again would double it.
+    if (parcel.status === "CANCELLED") {
+      return handleResponse(res, 409, "This courier was cancelled, so a late refund cannot be approved");
     }
 
     const fare = roundCurrency(Number(parcel.fare) || 0);
@@ -1897,6 +1924,7 @@ export const adminUpdatePricingConfig = async (req, res) => {
       deliveryRadiusKm,
       packageTypes,
       packageCategories,
+      cancellation,
     } = req.body;
 
     const config = await ParcelConfig.getOrCreate();
@@ -1929,9 +1957,15 @@ export const adminUpdatePricingConfig = async (req, res) => {
       config.packageCategories = ParcelConfig.normalizePackageCategories(packageCategories);
     }
 
+    if (cancellation !== undefined) {
+      for (const key of ["enabled", "afterAcceptPercent", "afterArrivalPercent"]) {
+        if (cancellation[key] !== undefined) config.set(`cancellation.${key}`, cancellation[key]);
+      }
+    }
+
     await config.save();
     const fresh = await ParcelConfig.findById(config._id).select(
-      "fixedDeliveryCharge weightCharge maxWeightKg expressCharge riderPerKmRate deliveryRadiusKm packageTypes packageCategories gst createdAt updatedAt",
+      "fixedDeliveryCharge weightCharge maxWeightKg expressCharge riderPerKmRate deliveryRadiusKm packageTypes packageCategories gst cancellation createdAt updatedAt",
     );
     return handleResponse(
       res,
@@ -2023,7 +2057,10 @@ export const adminGetReports = async (req, res) => {
     // rider's share, since riderPayout is computed off distance, not fare.
     const adminEarning = Math.round((preTaxRevenue - riderPayout + Number.EPSILON) * 100) / 100;
 
+    const cancellations = await getCancellationTotals(match);
+
     return handleResponse(res, 200, "Reports retrieved successfully", {
+      cancellations,
       totalDeliveries,
       completed,
       cancelled,
@@ -2313,6 +2350,9 @@ export const riderUpdateStatus = async (req, res) => {
     }
 
     const previousStatus = parcel.status;
+    // Save only if the booking is still where the rider saw it: the customer
+    // may cancel at the same moment, and that must not be overwritten.
+    parcel.$where = { status: previousStatus };
 
     /**
      * Pickup from the customer IS the delivery now — there is no courier-hub
@@ -2530,6 +2570,9 @@ export const riderUpdateStatus = async (req, res) => {
 
     return handleResponse(res, 200, "Courier status updated successfully", resultPayload);
   } catch (error) {
+    if (["DocumentNotFoundError", "VersionError"].includes(error?.name)) {
+      return handleResponse(res, 409, "This courier was just updated or cancelled. Please refresh.");
+    }
     return handleResponse(res, 500, error.message);
   }
 };

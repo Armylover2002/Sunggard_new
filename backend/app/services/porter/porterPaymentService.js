@@ -493,12 +493,23 @@ export async function refundBookingPayment({
   reason = "Booking cancelled",
   source = PORTER_PAYMENT_SOURCE.SYSTEM,
   initiatedByAdminId = null,
+  /** Omit for a full refund; a smaller value keeps a cancellation charge. */
+  amountPaise,
 }) {
+  // Whole charge kept: nothing moves, neither wallet nor gateway.
+  if (amountPaise !== undefined && !(amountPaise > 0)) {
+    return { attempted: false, reason: "NOTHING_TO_REFUND" };
+  }
+
   // A booking paid from the wallet has no gateway payment to reverse: the
   // money goes straight back into the customer's wallet. Null means "not a
   // paid wallet booking", and the gateway path below carries on as before.
   if (kind === PORTER_BOOKING_KIND.PARCEL) {
-    const walletRefund = await refundWalletBooking({ parcelId: bookingId, reason });
+    const walletRefund = await refundWalletBooking({
+      parcelId: bookingId,
+      reason,
+      ...(amountPaise !== undefined && { amount: amountPaise / 100 }),
+    });
     if (walletRefund) return walletRefund;
   }
 
@@ -524,7 +535,9 @@ export async function refundBookingPayment({
     return { attempted: false, reason: "NO_GATEWAY_PAYMENT_ID" };
   }
 
-  const remainingPaise = Math.max(0, payment.amount - (payment.refundedAmount || 0));
+  const outstandingPaise = Math.max(0, payment.amount - (payment.refundedAmount || 0));
+  const remainingPaise =
+    amountPaise === undefined ? outstandingPaise : Math.min(outstandingPaise, amountPaise);
   if (remainingPaise <= 0) {
     return { attempted: false, reason: "ALREADY_REFUNDED", payment };
   }
@@ -578,6 +591,12 @@ export async function refundBookingPayment({
     await payment.save();
 
     const booking = await applyBookingSideEffects(payment, {});
+
+    // applyBookingSideEffects only writes the ledger for a FULL refund.
+    if (nextStatus === PORTER_PAYMENT_STATUS.PARTIALLY_REFUNDED) {
+      const { recordPorterRefund } = await import("./customerLedgerService.js");
+      await recordPorterRefund(payment, remainingPaise, reason);
+    }
 
     logger.info("porter_refund_initiated", {
       paymentId: String(payment._id),
@@ -829,9 +848,10 @@ export async function applyPorterWebhook(decoded, { onPaid = null } = {}) {
    * and being partly refunded, and only the amounts can tell us which.
    */
   if (refundEntity || String(decoded.eventType || "").startsWith("refund.")) {
+    const alreadyRecorded = payment.refunds.some((r) => r.gatewayRefundId === refundEntity?.id);
     const refundedSoFar =
       Number(entity?.amount_refunded) ||
-      Number(payment.refundedAmount) + Number(refundEntity?.amount || 0);
+      Number(payment.refundedAmount) + (alreadyRecorded ? 0 : Number(refundEntity?.amount || 0));
     payment.refundedAmount = Math.min(payment.amount, refundedSoFar);
 
     if (refundEntity?.id && !payment.refunds.some((r) => r.gatewayRefundId === refundEntity.id)) {

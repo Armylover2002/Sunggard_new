@@ -43,6 +43,8 @@ export function summarizeRefund(payment, parcel) {
   if (!payment) return null;
 
   const paidAmount = toRupees(payment.amount);
+  // What was meant to go back; less than paid when a cancellation charge applies.
+  const due = parcel?.cancellation?.refundAmount ?? paidAmount;
   const refundedPaise = payment.refundedAmount || 0;
   const refunds = payment.refunds || [];
 
@@ -64,7 +66,7 @@ export function summarizeRefund(payment, parcel) {
   if (payment.refundFailedAt) {
     return {
       state: REFUND_STATE.FAILED,
-      amount: round2(paidAmount - toRupees(refundedPaise)),
+      amount: round2(due - toRupees(refundedPaise)),
       paidAmount,
       reason: payment.refundFailureReason || "Refund could not be initiated",
       at: payment.refundFailedAt,
@@ -72,10 +74,10 @@ export function summarizeRefund(payment, parcel) {
     };
   }
 
-  if (parcel?.status === "CANCELLED" && payment.status === PORTER_PAYMENT_STATUS.CAPTURED) {
+  if (parcel?.status === "CANCELLED" && payment.status === PORTER_PAYMENT_STATUS.CAPTURED && due > 0) {
     return {
       state: REFUND_STATE.PENDING,
-      amount: paidAmount,
+      amount: due,
       paidAmount,
       method: payment.instrument?.method || "",
     };
@@ -91,10 +93,12 @@ export function summarizeRefund(payment, parcel) {
 export function summarizeWalletRefund(parcel) {
   const wallet = parcel?.walletPayment || {};
   const amount = round2(wallet.amount || parcel?.payableFare || parcel?.fare);
+  const due = parcel?.cancellation?.refundAmount ?? amount;
   if (wallet.refundedAt) {
+    const sent = round2(wallet.refundedAmount ?? amount);
     return {
-      state: REFUND_STATE.REFUNDED,
-      amount,
+      state: sent < amount ? REFUND_STATE.PARTIAL : REFUND_STATE.REFUNDED,
+      amount: sent,
       paidAmount: amount,
       gatewayStatus: "processed",
       via: "WALLET",
@@ -102,10 +106,10 @@ export function summarizeWalletRefund(parcel) {
       method: "wallet",
     };
   }
-  if (parcel?.status === "CANCELLED" && wallet.paidAt) {
+  if (parcel?.status === "CANCELLED" && wallet.paidAt && due > 0) {
     return {
       state: REFUND_STATE.PENDING,
-      amount,
+      amount: due,
       paidAmount: amount,
       via: "WALLET",
       method: "wallet",
@@ -156,6 +160,44 @@ export async function getRefundSummaryByParcel(parcels = []) {
 }
 
 /**
+ * Cancellation charges kept from customers, for the admin money screens.
+ * Reported on its own: delivered revenue and its GST/rider breakdown are
+ * unchanged by it.
+ */
+export async function getCancellationTotals(parcelFilter = {}, { withRows = false } = {}) {
+  const parcels = await Parcel.find({
+    $and: [parcelFilter, { status: "CANCELLED", "cancellation.at": { $ne: null } }],
+  })
+    .select("_id status paymentMethod walletPayment payableFare fare cancellation customerId")
+    .populate("customerId", "name phone")
+    .sort({ "cancellation.at": -1 })
+    .lean();
+
+  const sum = (key) => round2(parcels.reduce((total, p) => total + (Number(p.cancellation?.[key]) || 0), 0));
+  const totals = {
+    count: parcels.length,
+    paidAmount: sum("paidAmount"),
+    chargeAmount: sum("chargeAmount"),
+    refundAmount: sum("refundAmount"),
+  };
+  if (!withRows) return totals;
+
+  const latest = parcels.slice(0, 100);
+  // customerId is populated above; the refund lookup only needs ids and money.
+  const refunds = await getRefundSummaryByParcel(latest);
+  totals.rows = latest.map((p) => ({
+    parcelId: String(p._id),
+    reference: `PCL-${String(p._id).slice(-6).toUpperCase()}`,
+    customerName: p.customerId?.name || "Customer",
+    customerPhone: p.customerId?.phone || "",
+    paymentMethod: p.paymentMethod,
+    ...p.cancellation,
+    refundState: refunds.get(String(p._id))?.state || null,
+  }));
+  return totals;
+}
+
+/**
  * Totals across cancelled online bookings matching `parcelFilter`.
  * `pending` is paid-and-cancelled with no refund out yet.
  */
@@ -163,7 +205,7 @@ export async function getRefundTotals(parcelFilter = {}) {
   const cancelledOnline = await Parcel.find({
     $and: [parcelFilter, { status: "CANCELLED", paymentMethod: { $ne: "COD" } }],
   })
-    .select("_id status paymentMethod walletPayment payableFare fare")
+    .select("_id status paymentMethod walletPayment payableFare fare cancellation")
     .lean();
 
   const summaries = await getRefundSummaryByParcel(cancelledOnline);

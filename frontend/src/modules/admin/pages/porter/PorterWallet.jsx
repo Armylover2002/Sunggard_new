@@ -488,6 +488,46 @@ const PorterWallet = () => {
         </div>
       )}
 
+      {/* Cancellation charge transactions */}
+      {!overviewLoading && (
+        <Card className="p-4">
+          <h3 className="text-sm font-bold text-slate-800 dark:text-slate-100">Cancellation charges</h3>
+          <p className="mb-3 text-xs text-slate-500">
+            {overview?.cancellations?.count || 0} courier(s) · paid {rupees(overview?.cancellations?.paidAmount)} · kept{" "}
+            {rupees(overview?.cancellations?.chargeAmount)} · refunded {rupees(overview?.cancellations?.refundAmount)}
+          </p>
+          {overview?.cancellations?.rows?.length ? (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="text-slate-500">
+                  <tr>
+                    {["Date", "Courier", "Customer", "Method", "Paid", "Charge", "Refund", "Refund status"].map((h) => (
+                      <th key={h} className="px-2 py-2 font-semibold">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="text-slate-700 dark:text-slate-200">
+                  {overview.cancellations.rows.map((row) => (
+                    <tr key={row.parcelId} className="border-t border-slate-100 dark:border-slate-800">
+                      <td className="px-2 py-2">{new Date(row.at).toLocaleDateString("en-IN")}</td>
+                      <td className="px-2 py-2 font-mono">{row.reference}</td>
+                      <td className="px-2 py-2">{row.customerName}</td>
+                      <td className="px-2 py-2">{row.paymentMethod}</td>
+                      <td className="px-2 py-2">{rupees(row.paidAmount)}</td>
+                      <td className="px-2 py-2 font-bold">{rupees(row.chargeAmount)} ({row.percent}%)</td>
+                      <td className="px-2 py-2">{rupees(row.refundAmount)}</td>
+                      <td className="px-2 py-2">{row.refundState || "—"}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <p className="text-xs text-slate-400">No cancellation charges yet.</p>
+          )}
+        </Card>
+      )}
+
       {/* Rider wallet / withdrawal picture */}
       <div>
         <div className="mb-3 flex items-center gap-2 px-1 text-xs font-semibold text-slate-500 dark:text-slate-400">

@@ -104,6 +104,15 @@ const parcelConfigSchema = new mongoose.Schema(
       type: [packageCategorySchema],
       default: () => DEFAULT_PACKAGE_CATEGORIES.map((c) => ({ ...c })),
     },
+    /**
+     * Customer cancellation after a rider has accepted. Off by default: until
+     * an admin turns it on, an accepted booking cannot be cancelled.
+     */
+    cancellation: {
+      enabled: { type: Boolean, default: false },
+      afterAcceptPercent: { type: Number, default: 0, min: 0, max: 100 },
+      afterArrivalPercent: { type: Number, default: 0, min: 0, max: 100 },
+    },
     /** GST on the outstation fare. */
     gst: { type: gstConfigSchema, default: () => ({}) },
   },

@@ -23,6 +23,7 @@ import {
   getParcelHistory,
   trackParcel,
   cancelParcelByCustomer,
+  getCancelPreview,
   requestParcelLateRefund,
   adminApproveParcelLateRefund,
   adminRejectParcelLateRefund,
@@ -114,6 +115,7 @@ router.post("/verify-payment", verifyToken, verifyParcelPayment);
 router.get("/booking-config", verifyToken, getBookingConfig);
 router.get("/history", verifyToken, getParcelHistory);
 router.get("/track/:id", verifyToken, trackParcel);
+router.get("/cancel-preview/:parcelId", verifyToken, getCancelPreview);
 router.post("/cancel/:parcelId", verifyToken, cancelParcelByCustomer);
 router.post("/:parcelId/late-refund-request", verifyToken, requestParcelLateRefund);
 router.get("/reviews", verifyToken, listPublicParcelReviews);

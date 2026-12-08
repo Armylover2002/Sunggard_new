@@ -148,7 +148,7 @@ export async function payBookingFromWallet(parcel) {
  * with the gateway refund path), otherwise a result shaped like
  * refundBookingPayment's, with `via: "WALLET"`.
  */
-export async function refundWalletBooking({ parcelId, reason = "Booking cancelled" }) {
+export async function refundWalletBooking({ parcelId, reason = "Booking cancelled", amount: requested }) {
   const claimed = await Parcel.findOneAndUpdate(
     {
       _id: parcelId,
@@ -161,7 +161,8 @@ export async function refundWalletBooking({ parcelId, reason = "Booking cancelle
   );
   if (!claimed) return null;
 
-  const amount = round2(claimed.walletPayment?.amount || bookingPayableAmount(claimed));
+  const paidAmount = round2(claimed.walletPayment?.amount || bookingPayableAmount(claimed));
+  const amount = requested === undefined ? paidAmount : round2(Math.min(requested, paidAmount));
   const reference = `PORTER-WALLET-RFD-${String(claimed._id)}`;
 
   try {
@@ -196,6 +197,8 @@ export async function refundWalletBooking({ parcelId, reason = "Booking cancelle
       amountRupees: amount,
     };
   }
+
+  await Parcel.updateOne({ _id: claimed._id }, { $set: { "walletPayment.refundedAmount": amount } });
 
   await pushCustomerTransaction(claimed.customerId, {
     refId: claimed._id,

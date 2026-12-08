@@ -13,6 +13,10 @@ export const parcelApi = {
   getHistory: () => axiosInstance.get("/parcel/history"),
   trackParcel: (id) => axiosInstance.get(`/parcel/track/${id}`),
   cancelSearch: (parcelId) => axiosInstance.post(`/parcel/cancel/${parcelId}`),
+  // After a rider accepts: preview the charge, then confirm the percent shown.
+  getCancelPreview: (parcelId) => axiosInstance.get(`/parcel/cancel-preview/${parcelId}`),
+  cancelWithCharge: (parcelId, acceptedChargePercent) =>
+    axiosInstance.post(`/parcel/cancel/${parcelId}`, { acceptedChargePercent }),
   requestLateRefund: (parcelId, data = {}) =>
     axiosInstance.post(`/parcel/${parcelId}/late-refund-request`, data),
   getReviews: (params) => axiosInstance.get("/parcel/reviews", { params }),

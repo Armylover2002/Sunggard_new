@@ -56,6 +56,7 @@ jest.unstable_mockModule("../app/services/bookingCheckoutService.js", () => ({
 }));
 
 jest.unstable_mockModule("../app/services/porter/porterRefundService.js", () => ({
+  getCancellationTotals: jest.fn().mockResolvedValue({ count: 0, chargeAmount: 0 }),
   getRefundTotals: jest.fn().mockResolvedValue({
     refundedCount: 0,
     refundedAmount: 0,

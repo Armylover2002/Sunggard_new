@@ -329,6 +329,8 @@ const parcelSchema = new mongoose.Schema(
      * not the card — if the booking is cancelled.
      */
     walletPayment: {
+      // Less than `amount` when a cancellation charge was kept.
+      refundedAmount: { type: Number },
       amount: { type: Number, default: 0 },
       paidAt: { type: Date, default: null },
       refundedAt: { type: Date, default: null },
@@ -476,6 +478,15 @@ const parcelSchema = new mongoose.Schema(
      * Customer late-pickup refund request (Normal 30-min SLA).
      * COD still collects full cash; admin may credit wallet as compensation.
      */
+    /** Set only when the customer cancelled after a rider accepted. */
+    cancellation: {
+      stage: { type: String, enum: ["AFTER_ACCEPT", "AFTER_ARRIVAL"] },
+      percent: { type: Number },
+      paidAmount: { type: Number },
+      chargeAmount: { type: Number },
+      refundAmount: { type: Number },
+      at: { type: Date },
+    },
     lateRefundRequest: {
       status: {
         type: String,

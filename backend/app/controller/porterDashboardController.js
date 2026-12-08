@@ -6,7 +6,7 @@ import CashDeposit from "../models/cashDeposit.js";
 import CourierCompany from "../models/courierCompany.js";
 import handleResponse from "../utils/helper.js";
 import { visibleParcels } from "../services/bookingCheckoutService.js";
-import { getRefundTotals } from "../services/porter/porterRefundService.js";
+import { getCancellationTotals, getRefundTotals } from "../services/porter/porterRefundService.js";
 import {
   CASH_WITH_ADMIN,
   buildDeliveredMoneyGroup,
@@ -470,6 +470,7 @@ export const adminGetPorterDashboard = async (req, res) => {
       paymentFilter: payment,
       paymentSummary,
       refunds: refundTotals,
+      cancellations: await getCancellationTotals(pickupWindow),
       drivers,
       needsAttention: {
         unassigned: pickupUnassigned,

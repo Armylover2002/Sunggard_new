@@ -352,6 +352,7 @@ const AdminParcelDashboard = () => {
     deliveryRadiusKm: 5,
     riderPerKmRate: 0,
     packageCategories: [],
+    cancellation: { enabled: false, afterAcceptPercent: 0, afterArrivalPercent: 0 },
   });
   const [newPackageCategoryLabel, setNewPackageCategoryLabel] = useState("");
   const [newPackageCategorySegment, setNewPackageCategorySegment] =
@@ -453,6 +454,7 @@ const AdminParcelDashboard = () => {
         packageCategories: Array.isArray(cfg.packageCategories)
           ? cfg.packageCategories
           : [],
+        cancellation: { enabled: false, afterAcceptPercent: 0, afterArrivalPercent: 0, ...cfg.cancellation },
       });
     }
   }, []);
@@ -675,6 +677,11 @@ const AdminParcelDashboard = () => {
         deliveryRadiusKm: Number(pricing.deliveryRadiusKm) || 5,
         riderPerKmRate: Number(pricing.riderPerKmRate) || 0,
         packageCategories: pricing.packageCategories,
+        cancellation: {
+          enabled: Boolean(pricing.cancellation.enabled),
+          afterAcceptPercent: Number(pricing.cancellation.afterAcceptPercent) || 0,
+          afterArrivalPercent: Number(pricing.cancellation.afterArrivalPercent) || 0,
+        },
       };
       const res = await parcelApi.adminUpdatePricingConfig(payload);
       if (res.data && res.data.success) {
@@ -1223,6 +1230,11 @@ const AdminParcelDashboard = () => {
                               {formatParcelStatus(parcel.status)}
                             </span>
 
+                            {parcel.cancellation?.at && (
+                              <p className="mt-2 text-[10px] font-bold text-red-600">
+                                Cancellation charge ₹{parcel.cancellation.chargeAmount} ({parcel.cancellation.percent}%)
+                              </p>
+                            )}
                             {(() => {
                               const refund = describeRefund(parcel.refund);
                               if (!refund) return null;
@@ -1528,6 +1540,48 @@ const AdminParcelDashboard = () => {
                         Shown as its own line to the customer, the rider and
                         on the invoice. 0 = Express costs nothing extra.
                       </p>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="bg-white border border-slate-100 rounded-3xl shadow-sm overflow-hidden">
+                  <div className="p-5 border-b border-slate-100">
+                    <h2 className="text-base font-black text-slate-800">Customer Cancellation Charges</h2>
+                    <p className="text-xs text-slate-400 mt-1">
+                      Applies to prepaid (online / wallet) couriers cancelled after a rider accepts. Cancelling before
+                      acceptance is always free.
+                    </p>
+                  </div>
+                  <div className="p-5 space-y-4">
+                    <label className="flex items-center gap-2 text-sm font-bold text-slate-700">
+                      <input
+                        type="checkbox"
+                        checked={Boolean(pricing.cancellation.enabled)}
+                        onChange={(e) => setPricing((p) => ({ ...p, cancellation: { ...p.cancellation, enabled: e.target.checked } }))}
+                      />
+                      Allow customers to cancel after a rider accepts
+                    </label>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                      {[
+                        ["afterAcceptPercent", "Charge after rider accepts (%)", "Kept when the rider has accepted but not yet reached the pickup."],
+                        ["afterArrivalPercent", "Charge after rider reaches pickup (%)", "Kept when the rider is already at the customer's location."],
+                      ].map(([key, label, help]) => (
+                        <div className="space-y-1" key={key}>
+                          <label className="text-xs font-bold text-slate-500 uppercase" htmlFor={key}>{label}</label>
+                          <input
+                            id={key}
+                            type="number"
+                            min="0"
+                            max="100"
+                            step="0.01"
+                            disabled={!pricing.cancellation.enabled}
+                            value={pricing.cancellation[key]}
+                            onChange={(e) => setPricing((p) => ({ ...p, cancellation: { ...p.cancellation, [key]: e.target.value } }))}
+                            className="w-full rounded-xl border border-slate-200 px-3 py-2.5 text-sm outline-none focus:border-primary disabled:bg-slate-50"
+                          />
+                          <p className="text-[10px] text-slate-400 font-medium">{help}</p>
+                        </div>
+                      ))}
                     </div>
                   </div>
                 </div>
@@ -2469,6 +2523,18 @@ const AdminParcelDashboard = () => {
                     </span>
                   </div>
                   <div className="bg-slate-50 p-4 rounded-2xl col-span-2">
+                    <span className="text-slate-400 font-bold block uppercase">Cancellation Charges</span>
+                    <span className="text-lg font-black text-slate-800 mt-1 block">
+                      ₹{Number(reports.cancellations?.chargeAmount || 0).toFixed(2)}
+                    </span>
+                    <span className="text-[10px] text-slate-400 font-medium block mt-1">
+                      {reports.cancellations?.count || 0} cancelled after acceptance · paid ₹
+                      {Number(reports.cancellations?.paidAmount || 0).toFixed(2)} · refunded ₹
+                      {Number(reports.cancellations?.refundAmount || 0).toFixed(2)}. Admin earning + charges: ₹
+                      {(Number(reports.adminEarning || 0) + Number(reports.cancellations?.chargeAmount || 0)).toFixed(2)}
+                    </span>
+                  </div>
+                  <div className="bg-slate-50 p-4 rounded-2xl col-span-2">
                     <span className="text-slate-400 font-bold block uppercase">
                       Courier Charge Collected (pass-through)
                     </span>
@@ -2794,6 +2860,13 @@ const AdminParcelDashboard = () => {
                         </span>
                       </p>
                     </div>
+                  )}
+                  {selectedParcel.cancellation?.at && (
+                    <p className="mt-2 text-[11px] font-bold text-red-600">
+                      Cancelled {selectedParcel.cancellation.stage === "AFTER_ARRIVAL" ? "after rider reached pickup" : "after rider accepted"}:
+                      paid ₹{selectedParcel.cancellation.paidAmount}, charge ₹{selectedParcel.cancellation.chargeAmount} (
+                      {selectedParcel.cancellation.percent}%), refund ₹{selectedParcel.cancellation.refundAmount}
+                    </p>
                   )}
                   {(() => {
                     const refund = describeRefund(selectedParcel.refund);

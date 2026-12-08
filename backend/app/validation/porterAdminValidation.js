@@ -92,6 +92,11 @@ export const adminUpdateParcelPricingSchema = Joi.object({
   expressCharge: money(),
   deliveryRadiusKm: Joi.number().min(1).max(100),
   riderPerKmRate: money(10000),
+  cancellation: Joi.object({
+    enabled: Joi.boolean(),
+    afterAcceptPercent: Joi.number().min(0).max(100),
+    afterArrivalPercent: Joi.number().min(0).max(100),
+  }),
   // Passed through: the controller owns their shape, and stripping unknown
   // keys inside them would quietly drop parts of a package type.
   packageTypes: Joi.array().items(Joi.object().unknown(true)),

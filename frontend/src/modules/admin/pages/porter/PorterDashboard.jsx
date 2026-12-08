@@ -356,6 +356,26 @@ const PorterDashboard = () => {
                 />
             </div>
 
+            {/* Charges kept when a customer cancels after a rider accepted */}
+            <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                <StatCard
+                    label="Cancellation Charges"
+                    value={rupees(data?.cancellations?.chargeAmount)}
+                    description={`${data?.cancellations?.count || 0} cancelled after acceptance · refunded ${rupees(data?.cancellations?.refundAmount)}`}
+                    icon={CircleDollarSign}
+                    color="text-emerald-600"
+                    bg="bg-emerald-500/10 text-emerald-600 border-emerald-200 dark:border-emerald-900"
+                />
+                <StatCard
+                    label="Admin Earning + Cancellation Charges"
+                    value={rupees(Number(data?.overview?.adminEarning || 0) + Number(data?.cancellations?.chargeAmount || 0))}
+                    description="Delivered earning plus charges kept on cancellations"
+                    icon={Banknote}
+                    color="text-slate-600"
+                    bg="bg-slate-500/10 text-slate-600 border-slate-200 dark:border-slate-700"
+                />
+            </div>
+
             {/* KPIs */}
             <div className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-4 xl:grid-cols-4 md:gap-6">
                 {kpis.map((kpi) => (

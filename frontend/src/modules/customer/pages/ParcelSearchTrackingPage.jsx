@@ -134,6 +134,8 @@ const ParcelSearchTrackingPage = () => {
   const [riderRatingOpen, setRiderRatingOpen] = useState(false);
   const [cancelling, setCancelling] = useState(false);
   const [requestingLateRefund, setRequestingLateRefund] = useState(false);
+  const [cancelQuote, setCancelQuote] = useState(null);
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [sliderIndex, setSliderIndex] = useState(0);
   const [directions, setDirections] = useState(null);
   const [routeDistanceM, setRouteDistanceM] = useState(null);
@@ -382,6 +384,46 @@ const ParcelSearchTrackingPage = () => {
     const meters = routeDistanceM ?? distanceMeters(riderPoint, pickupPoint);
     return formatDistanceAway(meters);
   }, [trackingActive, riderPoint, pickupPoint, routeDistanceM]);
+
+  // What cancelling would cost now. Re-asked on every status change, because
+  // the percentage is different once the captain has reached the pickup.
+  useEffect(() => {
+    setCancelQuote(null);
+    setConfirmingCancel(false);
+    if (!parcel?._id || !["ACCEPTED", "RIDER_ASSIGNED", "PICKUP_REACHED"].includes(parcel.status)) return;
+    let stale = false;
+    parcelApi
+      .getCancelPreview(parcel._id)
+      .then((res) => {
+        if (!stale && res.data?.result?.allowed) setCancelQuote(res.data.result);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [parcel?._id, parcel?.status]);
+
+  const handleCancelWithCharge = async () => {
+    if (!cancelQuote || cancelling) return;
+    setCancelling(true);
+    try {
+      const response = await parcelApi.cancelWithCharge(parcel._id, cancelQuote.percent);
+      const refund = response.data?.result?.refund;
+      toast.success(
+        refund?.attempted && !refund.ok
+          ? "Cancelled. Your refund could not be sent automatically — our team will process it."
+          : `Cancelled. Refund: ₹${cancelQuote.refundAmount}`,
+      );
+      navigate("/parcel");
+    } catch (error) {
+      const fresh = error.response?.data?.result?.quote;
+      if (fresh) setCancelQuote(fresh);
+      toast.error(error.response?.data?.message || "Unable to cancel courier");
+      loadParcel(true);
+    } finally {
+      setCancelling(false);
+    }
+  };
 
   const handleCancelSearch = async () => {
     if (!parcel?._id || !isSearching || cancelling) return;
@@ -747,6 +789,36 @@ const ParcelSearchTrackingPage = () => {
               )}
             </div>
           )}
+
+          {cancelQuote &&
+            (confirmingCancel ? (
+              <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-3.5 space-y-2" role="alertdialog" aria-label="Confirm cancellation">
+                <p className="text-xs font-black uppercase tracking-wider text-red-700">Cancel this courier?</p>
+                <dl className="text-sm font-semibold text-slate-700 space-y-1">
+                  <div className="flex justify-between"><dt>You paid</dt><dd>₹{cancelQuote.paidAmount}</dd></div>
+                  <div className="flex justify-between text-red-700"><dt>Cancellation charge ({cancelQuote.percent}%)</dt><dd>− ₹{cancelQuote.chargeAmount}</dd></div>
+                  {cancelQuote.alreadyRefunded > 0 && (
+                    <div className="flex justify-between"><dt>Already refunded</dt><dd>− ₹{cancelQuote.alreadyRefunded}</dd></div>
+                  )}
+                  <div className="flex justify-between font-black text-slate-900">
+                    <dt>Refund to {cancelQuote.refundTo === "WALLET" ? "wallet" : "your payment method"}</dt>
+                    <dd>₹{cancelQuote.refundAmount}</dd>
+                  </div>
+                </dl>
+                <div className="flex gap-2">
+                  <button type="button" onClick={() => setConfirmingCancel(false)} className="flex-1 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-black uppercase text-slate-700">
+                    Keep courier
+                  </button>
+                  <button type="button" onClick={handleCancelWithCharge} disabled={cancelling} className="flex-1 py-2.5 rounded-xl bg-red-600 text-white text-xs font-black uppercase disabled:opacity-60">
+                    {cancelling ? "Cancelling..." : "Yes, cancel"}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <button type="button" onClick={() => setConfirmingCancel(true)} className="w-full mt-4 py-3 rounded-2xl border border-red-300 text-red-600 font-black uppercase tracking-wider">
+                Cancel courier
+              </button>
+            ))}
 
           {isSearching ? (
             <button

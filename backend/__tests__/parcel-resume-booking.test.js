@@ -111,6 +111,7 @@ jest.unstable_mockModule("../app/services/porter/porterWalletPaymentService.js",
 
 jest.unstable_mockModule("../app/services/porter/porterRefundService.js", () => ({
   getRefundSummaryByParcel: jest.fn().mockResolvedValue(new Map()),
+  getCancellationTotals: jest.fn().mockResolvedValue({ count: 0, chargeAmount: 0 }),
 }));
 
 jest.unstable_mockModule("../app/services/sellerNearbyService.js", () => ({

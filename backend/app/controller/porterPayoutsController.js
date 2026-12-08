@@ -2,7 +2,7 @@ import Transaction from "../models/transaction.js";
 import Parcel from "../models/parcel.js";
 import Delivery from "../models/delivery.js";
 import handleResponse from "../utils/helper.js";
-import { getRefundTotals } from "../services/porter/porterRefundService.js";
+import { getCancellationTotals, getRefundTotals } from "../services/porter/porterRefundService.js";
 import {
   buildDeliveredMoneyGroup,
   splitParcelIds,
@@ -329,6 +329,7 @@ export const adminGetPorterWalletOverview = async (req, res) => {
     return handleResponse(res, 200, "Courier wallet overview", {
       paymentFilter: payment,
       refunds: refundTotals,
+      cancellations: await getCancellationTotals(paymentFilter, { withRows: true }),
       revenue: {
         total: revenue,
         pickup: revenue,
