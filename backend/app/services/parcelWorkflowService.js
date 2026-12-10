@@ -121,6 +121,16 @@ const PARCEL_SEQUENTIAL_OFFER_TIMEOUT_MS = () =>
 const PARCEL_ALL_RIDERS_BUSY_RETRY_MS = () =>
   parseInt(process.env.PARCEL_ALL_RIDERS_BUSY_RETRY_MS || "5000", 10);
 
+/** How long a booking keeps looking when no rider is in range at all, before it
+ *  falls back to manual assignment. A rider who comes online, moves into range
+ *  or finishes a job in this window gets the offer. 0 = fall back immediately. */
+const PARCEL_NO_RIDER_GRACE_MS = () =>
+  parseInt(process.env.PARCEL_NO_RIDER_GRACE_MS || "120000", 10);
+
+/** Ask again for this parcel in PARCEL_NO_RIDER_RETRY_MS; survives a restart via searchExpiresAt. */
+const PARCEL_NO_RIDER_RETRY_MS = () =>
+  parseInt(process.env.PARCEL_NO_RIDER_RETRY_MS || "15000", 10);
+
 function money(n) {
   return Math.round((Number(n) || 0) * 100) / 100;
 }
@@ -356,6 +366,33 @@ export async function offerParcelToNextRider(parcelId) {
   );
 
   if (!eligibleIds.size) {
+    // Nobody in range right now is not the same as nobody will ever be: give
+    // the search a short window to find someone before handing it to an admin.
+    const waitingSince = parcel.searchMeta?.noRiderSince
+      ? new Date(parcel.searchMeta.noRiderSince)
+      : new Date();
+    if (Date.now() - waitingSince.getTime() < PARCEL_NO_RIDER_GRACE_MS()) {
+      const retryAt = new Date(Date.now() + PARCEL_NO_RIDER_RETRY_MS());
+      await Parcel.updateOne(
+        { _id: parcelId, status: "SEARCHING" },
+        {
+          $set: {
+            searchExpiresAt: retryAt,
+            "searchMeta.noRiderSince": waitingSince,
+            "searchMeta.offeredTo": null,
+            "searchMeta.offeredAt": null,
+          },
+        },
+      );
+      clearParcelSearchTimeout(parcelId);
+      const timer = setTimeout(() => {
+        offerParcelToNextRider(parcelId).catch((err) =>
+          console.warn("[parcelWorkflow] retry with no rider in range failed", parcelId, err.message),
+        );
+      }, PARCEL_NO_RIDER_RETRY_MS());
+      timeoutTimers.set(String(parcelId), timer);
+      return;
+    }
     console.warn(
       `[parcelWorkflow] no eligible rider for parcel ${parcelId}: ` +
         `${sorted.length} in radius/zone, 0 after cash gate ` +

@@ -386,6 +386,8 @@ const parcelSchema = new mongoose.Schema(
     },
     searchMeta: {
       radiusKm: { type: Number, default: 5 },
+      /** When the search first found no rider in range; the retry window runs from here. */
+      noRiderSince: { type: Date, default: null },
       /** How many riders have been offered this parcel so far, one at a time. */
       attempt: { type: Number, default: 1 },
       lastBroadcastAt: { type: Date, default: null },

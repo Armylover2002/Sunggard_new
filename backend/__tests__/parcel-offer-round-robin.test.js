@@ -253,7 +253,7 @@ describe("sequential offers cycle back when nobody acts, instead of running out"
     expect(mockEmitParcelBroadcast).not.toHaveBeenCalled();
   });
 
-  it("falls back to manual assignment only when nobody is eligible at all", async () => {
+  it("keeps searching for a while when nobody is in range, instead of giving up at once", async () => {
     mockGetSorted.mockResolvedValue([]);
     mockParcelFindById.mockResolvedValue({
       _id: PARCEL,
@@ -263,6 +263,31 @@ describe("sequential offers cycle back when nobody acts, instead of running out"
       skippedBy: [],
       offerTimeoutBy: [],
       searchMeta: { attempt: 0 },
+    });
+    await offerParcelToNextRider(PARCEL);
+
+    expect(mockParcelFindOneAndUpdate).not.toHaveBeenCalledWith(
+      { _id: PARCEL, status: "SEARCHING" },
+      expect.objectContaining({ $set: expect.objectContaining({ status: "REQUESTED" }) }),
+    );
+    expect(mockParcelUpdateOne).toHaveBeenCalledWith(
+      { _id: PARCEL, status: "SEARCHING" },
+      expect.objectContaining({
+        $set: expect.objectContaining({ "searchMeta.noRiderSince": expect.any(Date), searchExpiresAt: expect.any(Date) }),
+      }),
+    );
+  });
+
+  it("falls back to manual assignment once nobody has been in range for the whole window", async () => {
+    mockGetSorted.mockResolvedValue([]);
+    mockParcelFindById.mockResolvedValue({
+      _id: PARCEL,
+      status: "SEARCHING",
+      deliveryPartnerId: null,
+      pickupAddress: { lat: 1, lng: 1 },
+      skippedBy: [],
+      offerTimeoutBy: [],
+      searchMeta: { attempt: 0, noRiderSince: new Date(Date.now() - 10 * 60 * 1000) },
     });
     await offerParcelToNextRider(PARCEL);
 

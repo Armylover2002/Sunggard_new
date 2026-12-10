@@ -149,7 +149,8 @@ describe("pending offers after a timeout", () => {
       status: "SEARCHING",
       deliveryPartnerId: null,
       searchExpiresAt: new Date(Date.now() - 1000),
-      searchMeta: { offeredTo: RIDER },
+      // Nobody else has been in range for longer than the search window.
+      searchMeta: { offeredTo: RIDER, noRiderSince: new Date(Date.now() - 10 * 60 * 1000) },
       pickupAddress: {},
       dropAddress: {},
     };
