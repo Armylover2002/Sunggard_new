@@ -17,6 +17,7 @@ Responses: `{ success, error, message, result }`.
 - **Running** = `isQueued != true` and `status` in `ACCEPTED`, `RIDER_ASSIGNED`, `PICKUP_REACHED`, `PICKED_UP`, `OUT_FOR_DELIVERY`.
 - **Waiting** = `isQueued == true`.
 - Accepting is unchanged: the first job starts immediately, later accepted jobs go to the waiting list and the rider taps Start.
+- **Offers keep coming while an express job is running.** The rider can accept normal or express offers; they wait in the waiting list and cannot be started until the express is delivered. The app must not hide or block offers just because the rider has a running job (it must only disable Start).
 
 ## API
 
