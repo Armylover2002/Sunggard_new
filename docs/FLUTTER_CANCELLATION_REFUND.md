@@ -15,8 +15,6 @@ Responses use the standard envelope: `{ success, error, message, result }`.
 - Only prepaid bookings (`WALLET`, `UPI`, `CARD`). **COD cannot be cancelled after acceptance.**
 - Wallet payments are refunded to the wallet. Online payments are refunded through Razorpay to the original method; the app does not call Razorpay for refunds.
 - Percentages are set by the admin. Never hard-code or calculate them in the app; show the numbers from the preview.
-- A late-pickup refund already credited is deducted from the refund (`alreadyRefunded`).
-- If a late-pickup refund request is still pending when the customer cancels, it is closed as rejected.
 
 ## Customer app
 
@@ -29,7 +27,7 @@ Rider accepted, cancel allowed:
 ```json
 { "allowed": true, "stage": "AFTER_ARRIVAL", "percent": 25,
   "paidAmount": 200, "chargeAmount": 50, "refundAmount": 150,
-  "alreadyRefunded": 0, "refundTo": "WALLET" }
+  "refundTo": "WALLET" }
 ```
 
 - `stage`: `AFTER_ACCEPT` or `AFTER_ARRIVAL`

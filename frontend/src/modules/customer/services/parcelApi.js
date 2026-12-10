@@ -17,8 +17,6 @@ export const parcelApi = {
   getCancelPreview: (parcelId) => axiosInstance.get(`/parcel/cancel-preview/${parcelId}`),
   cancelWithCharge: (parcelId, acceptedChargePercent) =>
     axiosInstance.post(`/parcel/cancel/${parcelId}`, { acceptedChargePercent }),
-  requestLateRefund: (parcelId, data = {}) =>
-    axiosInstance.post(`/parcel/${parcelId}/late-refund-request`, data),
   getReviews: (params) => axiosInstance.get("/parcel/reviews", { params }),
   getMyReview: (parcelId) => axiosInstance.get(`/parcel/review/${parcelId}`),
   submitReview: (data) => axiosInstance.post("/parcel/review", data),
@@ -32,10 +30,6 @@ export const parcelApi = {
   adminGetParcels: () => axiosInstance.get("/parcel/admin/all"),
   adminGetParcel: (parcelId) => axiosInstance.get(`/parcel/admin/${parcelId}`),
   adminAssignRider: (data) => axiosInstance.post("/parcel/admin/assign-rider", data),
-  adminApproveLateRefund: (parcelId, data = {}) =>
-    axiosInstance.put(`/parcel/admin/late-refund/${parcelId}/approve`, data),
-  adminRejectLateRefund: (parcelId, data = {}) =>
-    axiosInstance.put(`/parcel/admin/late-refund/${parcelId}/reject`, data),
   adminGetPricingConfig: () => axiosInstance.get("/parcel/admin/pricing"),
   adminUpdatePricingConfig: (data) => axiosInstance.put("/parcel/admin/pricing", data),
   adminGetReports: () => axiosInstance.get("/parcel/admin/reports"),

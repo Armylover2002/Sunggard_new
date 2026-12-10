@@ -59,14 +59,6 @@ import {
   applyParcelDeliveredRiderEarning,
   getSettledParcelEarnings,
 } from "../services/parcelRiderSettlementService.js";
-import {
-  canCustomerRequestLateRefund,
-  creditLateRefundToCustomerWallet,
-  getParcelLatePickupSummary,
-  getParcelPickupDeadline,
-  isNormalParcelPickupLate,
-  NORMAL_PICKUP_SLA_MINUTES,
-} from "../services/parcelLateRefundService.js";
 import { rebaseGstAfterDiscount } from "../utils/gst.js";
 import { resolvePickupSchedule } from "../utils/parcelSchedule.js";
 import { roundCurrency } from "../utils/money.js";
@@ -1291,20 +1283,6 @@ export const trackParcel = async (req, res) => {
       Object.assign(plain, hideQueuedRiderLocation(plain));
     }
 
-    const deadline = getParcelPickupDeadline(plain);
-    const lateEligible = canCustomerRequestLateRefund(plain);
-    const lateSummary = getParcelLatePickupSummary(plain);
-    plain.pickupSla = {
-      minutes: String(plain.deliverySpeed || "normal").toLowerCase() === "express" ? 10 : NORMAL_PICKUP_SLA_MINUTES,
-      deadlineAt: deadline,
-      isLate: isNormalParcelPickupLate(plain),
-      canRequestLateRefund: lateEligible.ok === true,
-      lateRefundBlockReason: lateEligible.ok ? null : lateEligible.message,
-      lateByMinutes: lateSummary?.lateByMinutes ?? 0,
-      lateByLabel: lateSummary?.lateByLabel || null,
-      acceptedAt: plain.acceptedAt || null,
-    };
-
     // The full status history — when it was booked, accepted, picked up,
     // dropped, or cancelled, and by whom. The document only ever holds the
     // CURRENT status; this is what actually answers "what happened to it".
@@ -1510,18 +1488,6 @@ export const adminGetParcels = async (req, res) => {
     const refundByParcelId = await getRefundSummaryByParcel(parcels);
     const enriched = parcels.map((doc) => {
       const plain = doc.toObject ? doc.toObject() : { ...doc };
-      const lateSummary = getParcelLatePickupSummary(plain);
-      if (lateSummary) {
-        plain.pickupSla = {
-          minutes: lateSummary.slaMinutes,
-          deadlineAt: lateSummary.deadlineAt,
-          acceptedAt: lateSummary.acceptedAt,
-          isLate: lateSummary.isLate,
-          lateByMinutes: lateSummary.lateByMinutes,
-          lateByLabel: lateSummary.lateByLabel,
-          stillAwaitingPickup: lateSummary.stillAwaitingPickup,
-        };
-      }
       plain.refund = refundByParcelId.get(String(plain._id)) || null;
       return withRiderEarningBreakdown(
         plain,
@@ -1551,18 +1517,6 @@ export const adminGetParcelById = async (req, res) => {
     }
 
     const plain = parcel.toObject ? parcel.toObject() : { ...parcel };
-    const lateSummary = getParcelLatePickupSummary(plain);
-    if (lateSummary) {
-      plain.pickupSla = {
-        minutes: lateSummary.slaMinutes,
-        deadlineAt: lateSummary.deadlineAt,
-        acceptedAt: lateSummary.acceptedAt,
-        isLate: lateSummary.isLate,
-        lateByMinutes: lateSummary.lateByMinutes,
-        lateByLabel: lateSummary.lateByLabel,
-        stillAwaitingPickup: lateSummary.stillAwaitingPickup,
-      };
-    }
 
     const timeline = await ParcelEvent.find({ parcelId: parcel._id })
       .sort({ at: 1 })
@@ -1586,204 +1540,6 @@ export const adminGetParcelById = async (req, res) => {
     });
   } catch (error) {
     return handleResponse(res, 500, error.message);
-  }
-};
-
-/** Customer: request wallet compensation when Normal pickup exceeds 30 min. */
-export const requestParcelLateRefund = async (req, res) => {
-  try {
-    const { parcelId } = req.params;
-    const reason = String(req.body?.reason || "").trim().slice(0, 500);
-
-    const parcel = await Parcel.findById(parcelId);
-    if (!parcel) {
-      return handleResponse(res, 404, "Courier not found");
-    }
-    if (String(parcel.customerId) !== String(req.user.id)) {
-      return handleResponse(res, 403, "You are not authorized for this courier");
-    }
-
-    const gate = canCustomerRequestLateRefund(parcel);
-    if (!gate.ok) {
-      return handleResponse(res, 409, gate.message);
-    }
-
-    const fare = roundCurrency(Number(parcel.fare) || 0);
-    const lateSummary = getParcelLatePickupSummary(parcel);
-    parcel.lateRefundRequest = {
-      status: "requested",
-      reason,
-      requestedAt: new Date(),
-      requestedAmount: fare,
-      measuredAt: lateSummary?.measuredAt || new Date(),
-      deadlineAt: lateSummary?.deadlineAt || null,
-      lateByMinutes: lateSummary?.lateByMinutes || 0,
-      lateByLabel: lateSummary?.lateByLabel || "",
-      approvedAmount: 0,
-      approvedAt: null,
-      approvedBy: null,
-      rejectedAt: null,
-      rejectedBy: null,
-      adminNote: "",
-    };
-    await parcel.save();
-
-    emitToAdmins("parcel:late-refund:requested", {
-      parcelId: String(parcel._id),
-      fare,
-      customerId: String(parcel.customerId),
-      reason,
-      lateByMinutes: lateSummary?.lateByMinutes || 0,
-      lateByLabel: lateSummary?.lateByLabel || "",
-    });
-
-    await sendParcelNotification(
-      parcel.customerId,
-      "customer",
-      "Late refund request submitted",
-      "Your late pickup refund request was sent to admin. COD / fare collection is unchanged until admin decides.",
-      NOTIFICATION_EVENTS.PARCEL_STATUS_UPDATE,
-      parcel._id,
-      null,
-      { bodyKey: "late_refund_submitted_body" },
-    );
-
-    return handleResponse(res, 200, "Late refund request submitted", parcel);
-  } catch (error) {
-    return handleResponse(res, error.statusCode || 500, error.message);
-  }
-};
-
-/** Admin: approve late refund → credit customer wallet (COD still collects full cash). */
-export const adminApproveParcelLateRefund = async (req, res) => {
-  try {
-    const { parcelId } = req.params;
-    const parcel = await Parcel.findById(parcelId);
-    if (!parcel) {
-      return handleResponse(res, 404, "Courier not found");
-    }
-    if (String(parcel.lateRefundRequest?.status || "none") !== "requested") {
-      return handleResponse(res, 400, "No pending late refund request for this courier");
-    }
-    // A cancelled courier has already been refunded; paying again would double it.
-    if (parcel.status === "CANCELLED") {
-      return handleResponse(res, 409, "This courier was cancelled, so a late refund cannot be approved");
-    }
-
-    const fare = roundCurrency(Number(parcel.fare) || 0);
-    let amount = roundCurrency(
-      req.body?.amount != null ? Number(req.body.amount) : fare,
-    );
-    if (!(amount > 0)) {
-      return handleResponse(res, 400, "Refund amount must be greater than 0");
-    }
-    if (fare > 0 && amount > fare) {
-      amount = fare;
-    }
-
-    const credited = await creditLateRefundToCustomerWallet(
-      parcel,
-      amount,
-      req.user.id,
-    );
-
-    parcel.lateRefundRequest.status = "approved";
-    parcel.lateRefundRequest.approvedAmount = credited;
-    parcel.lateRefundRequest.approvedAt = new Date();
-    parcel.lateRefundRequest.approvedBy = req.user.id;
-    parcel.lateRefundRequest.adminNote = String(req.body?.note || "").trim().slice(0, 500);
-    parcel.markModified("lateRefundRequest");
-    await parcel.save();
-
-    // COD: do NOT change collectAmount — rider still collects full cash.
-    emitToCustomer(parcel.customerId, {
-      event: "parcel:status:update",
-      payload: {
-        parcelId: String(parcel._id),
-        status: parcel.status,
-        parcel,
-        lateRefundApproved: true,
-        lateRefundAmount: credited,
-      },
-    });
-
-    await sendParcelNotification(
-      parcel.customerId,
-      "customer",
-      "Late refund approved",
-      `₹${credited.toFixed(2)} was credited to your wallet for late Normal pickup. ${
-        String(parcel.paymentMethod).toUpperCase() === "COD"
-          ? "COD cash collection remains the full fare."
-          : ""
-      }`.trim(),
-      NOTIFICATION_EVENTS.PARCEL_STATUS_UPDATE,
-      parcel._id,
-      null,
-      {
-        bodyKey:
-          String(parcel.paymentMethod).toUpperCase() === "COD"
-            ? "late_refund_approved_cod"
-            : "late_refund_approved_online",
-        bodyVars: { amount: credited.toFixed(2) },
-      },
-    );
-
-    return handleResponse(
-      res,
-      200,
-      "Late refund approved and credited to customer wallet",
-      parcel,
-    );
-  } catch (error) {
-    return handleResponse(res, error.statusCode || 500, error.message);
-  }
-};
-
-export const adminRejectParcelLateRefund = async (req, res) => {
-  try {
-    const { parcelId } = req.params;
-    const parcel = await Parcel.findById(parcelId);
-    if (!parcel) {
-      return handleResponse(res, 404, "Courier not found");
-    }
-    if (String(parcel.lateRefundRequest?.status || "none") !== "requested") {
-      return handleResponse(res, 400, "No pending late refund request for this courier");
-    }
-
-    parcel.lateRefundRequest.status = "rejected";
-    parcel.lateRefundRequest.rejectedAt = new Date();
-    parcel.lateRefundRequest.rejectedBy = req.user.id;
-    parcel.lateRefundRequest.adminNote = String(req.body?.note || "").trim().slice(0, 500);
-    parcel.markModified("lateRefundRequest");
-    await parcel.save();
-
-    emitToCustomer(parcel.customerId, {
-      event: "parcel:status:update",
-      payload: {
-        parcelId: String(parcel._id),
-        status: parcel.status,
-        parcel,
-        lateRefundRejected: true,
-      },
-    });
-
-    await sendParcelNotification(
-      parcel.customerId,
-      "customer",
-      "Late refund request rejected",
-      parcel.lateRefundRequest.adminNote ||
-        "Your late pickup refund request was rejected by admin.",
-      NOTIFICATION_EVENTS.PARCEL_STATUS_UPDATE,
-      parcel._id,
-      null,
-      // adminNote is free text the admin typed, so it can't be translated —
-      // only the generic fallback (no note) gets a translation key.
-      parcel.lateRefundRequest.adminNote ? {} : { bodyKey: "late_refund_rejected_default" },
-    );
-
-    return handleResponse(res, 200, "Late refund request rejected", parcel);
-  } catch (error) {
-    return handleResponse(res, error.statusCode || 500, error.message);
   }
 };
 

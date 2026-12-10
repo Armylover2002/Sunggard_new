@@ -54,7 +54,7 @@ describe("cancellation money split", () => {
     }
   });
 
-  it("never pays a late refund out twice and never goes negative", () => {
+  it("never refunds more than is available, even with an amount already credited", () => {
     expect(splitCancellationAmount(10000, 20, 3000)).toEqual({ chargePaise: 2000, refundPaise: 5000 });
     expect(splitCancellationAmount(10000, 20, 10000)).toEqual({ chargePaise: 0, refundPaise: 0 });
   });

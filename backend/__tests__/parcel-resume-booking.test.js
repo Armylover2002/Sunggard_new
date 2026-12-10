@@ -122,14 +122,6 @@ jest.unstable_mockModule("../app/services/parcelRiderSettlementService.js", () =
   applyParcelDeliveredRiderEarning: jest.fn(),
   getSettledParcelEarnings: jest.fn().mockResolvedValue(new Map()),
 }));
-jest.unstable_mockModule("../app/services/parcelLateRefundService.js", () => ({
-  canCustomerRequestLateRefund: jest.fn(),
-  creditLateRefundToCustomerWallet: jest.fn(),
-  getParcelLatePickupSummary: jest.fn(),
-  getParcelPickupDeadline: jest.fn(),
-  isNormalParcelPickupLate: jest.fn(),
-  NORMAL_PICKUP_SLA_MINUTES: 60,
-}));
 jest.unstable_mockModule("../app/services/deliveryBusyService.js", () => ({
   getRiderJobLoad: jest.fn(async (id) =>
     (await jest.fn(async () => false)(id)) ? { activeCount: 1, queuedCount: 0 } : { activeCount: 0, queuedCount: 0 },

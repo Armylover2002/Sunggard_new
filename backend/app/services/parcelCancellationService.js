@@ -90,9 +90,7 @@ export async function quoteCancellation(parcel) {
   const percent = Number(
     stage === CANCELLATION_STAGE.AFTER_ARRIVAL ? rules.afterArrivalPercent : rules.afterAcceptPercent,
   ) || 0;
-  const lateCredit =
-    parcel.lateRefundRequest?.status === "approved" ? parcel.lateRefundRequest.approvedAmount : 0;
-  const { chargePaise, refundPaise } = splitCancellationAmount(paidPaise, percent, toPaise(lateCredit));
+  const { chargePaise, refundPaise } = splitCancellationAmount(paidPaise, percent);
 
   return {
     allowed: true,
@@ -101,7 +99,6 @@ export async function quoteCancellation(parcel) {
     paidAmount: toRupees(paidPaise),
     chargeAmount: toRupees(chargePaise),
     refundAmount: toRupees(refundPaise),
-    alreadyRefunded: Number(lateCredit) || 0,
     refundTo: method === "WALLET" ? "WALLET" : "ORIGINAL",
   };
 }
@@ -158,11 +155,6 @@ export async function cancelAcceptedParcel({ parcel, customerId, acceptedChargeP
       at,
     },
   };
-  if (parcel.lateRefundRequest?.status === "requested") {
-    set["lateRefundRequest.status"] = "rejected";
-    set["lateRefundRequest.rejectedAt"] = at;
-    set["lateRefundRequest.adminNote"] = "Courier was cancelled by the customer";
-  }
 
   // Guarded on the exact status that was quoted, so a rider moving the job on
   // at the same moment wins or loses cleanly.

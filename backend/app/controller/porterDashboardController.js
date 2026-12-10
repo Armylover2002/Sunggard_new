@@ -127,7 +127,6 @@ export const adminGetPorterDashboard = async (req, res) => {
       zoneTotal,
       zoneActive,
       pickupUnassigned,
-      pickupRefundRequests,
       riderTotal,
       riderOnline,
       riderVerified,
@@ -163,10 +162,6 @@ export const adminGetPorterDashboard = async (req, res) => {
         ...pickupWindow,
         deliveryPartnerId: null,
         status: { $in: ["REQUESTED", "SEARCHING"] },
-      }),
-      Parcel.countDocuments({
-        ...pickupWindow,
-        "lateRefundRequest.status": "requested",
       }),
 
       // Fleet snapshot is a point-in-time headcount, not windowed to `days` —
@@ -476,7 +471,6 @@ export const adminGetPorterDashboard = async (req, res) => {
         unassigned: pickupUnassigned,
         failed: 0,
         withheldPayouts: 0,
-        refundRequests: pickupRefundRequests,
         cashDepositsPending,
       },
       trend: buildTrend(from, days, pickupDaily),

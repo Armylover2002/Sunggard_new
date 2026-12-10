@@ -24,9 +24,6 @@ import {
   trackParcel,
   cancelParcelByCustomer,
   getCancelPreview,
-  requestParcelLateRefund,
-  adminApproveParcelLateRefund,
-  adminRejectParcelLateRefund,
   adminGetParcels,
   adminGetParcelById,
   adminAssignRider,
@@ -117,7 +114,6 @@ router.get("/history", verifyToken, getParcelHistory);
 router.get("/track/:id", verifyToken, trackParcel);
 router.get("/cancel-preview/:parcelId", verifyToken, getCancelPreview);
 router.post("/cancel/:parcelId", verifyToken, cancelParcelByCustomer);
-router.post("/:parcelId/late-refund-request", verifyToken, requestParcelLateRefund);
 router.get("/reviews", verifyToken, listPublicParcelReviews);
 router.get("/review/:parcelId", verifyToken, getMyParcelReview);
 router.post("/review", verifyToken, submitParcelReview);
@@ -144,18 +140,6 @@ router.post(
   adminResetAllParcelData,
 );
 router.get("/admin/riders", verifyToken, allowRoles("admin", "parcel_admin"), adminGetRiders);
-router.put(
-  "/admin/late-refund/:parcelId/approve",
-  verifyToken,
-  allowRoles("admin", "parcel_admin"),
-  adminApproveParcelLateRefund,
-);
-router.put(
-  "/admin/late-refund/:parcelId/reject",
-  verifyToken,
-  allowRoles("admin", "parcel_admin"),
-  adminRejectParcelLateRefund,
-);
 router.get(
   "/admin/couriers",
   verifyToken,

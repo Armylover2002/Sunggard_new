@@ -192,8 +192,6 @@ const AdminParcelDashboard = () => {
   const [selectedParcel, setSelectedParcel] = useState(null);
   const [selectedParcelLoading, setSelectedParcelLoading] = useState(false);
   const [pickupProofPreview, setPickupProofPreview] = useState(null);
-  const [lateRefundAmount, setLateRefundAmount] = useState("");
-  const [lateRefundSaving, setLateRefundSaving] = useState(false);
   const [parcelReviews, setParcelReviews] = useState([]);
   const [reviewsLoading, setReviewsLoading] = useState(false);
   const [couriers, setCouriers] = useState([]);
@@ -1164,14 +1162,6 @@ const AdminParcelDashboard = () => {
                                 </>
                               );
                             })()}
-                            {parcel.lateRefundRequest?.status === "requested" && (
-                              <span className="inline-flex mt-1.5 text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">
-                                Late refund
-                                {parcel.lateRefundRequest?.lateByLabel || parcel.pickupSla?.lateByLabel
-                                  ? ` · ${parcel.lateRefundRequest?.lateByLabel || parcel.pickupSla?.lateByLabel}`
-                                  : ""}
-                              </span>
-                            )}
                           </td>
                           <td className="px-4 py-5 align-top min-w-[140px]">
                             <p className="font-bold text-slate-800 leading-tight">
@@ -2631,175 +2621,6 @@ const AdminParcelDashboard = () => {
                 WebkitOverflowScrolling: "touch",
                 overscrollBehavior: "contain",
               }}>
-              {selectedParcel.lateRefundRequest?.status === "requested" && (
-                <div className="rounded-2xl border border-amber-200 bg-amber-50 px-4 py-4 space-y-3">
-                  <div>
-                    <p className="text-[10px] font-black uppercase tracking-widest text-amber-800">
-                      Late pickup refund pending
-                    </p>
-                    <p className="text-sm text-amber-900 mt-1">
-                      Customer requested wallet compensation because Normal
-                      pickup exceeded 30 minutes.
-                      {String(selectedParcel.paymentMethod).toUpperCase() ===
-                      "COD"
-                        ? " COD full cash collection stays as-is."
-                        : ""}
-                    </p>
-                    <div className="mt-3 rounded-xl bg-white/70 border border-amber-100 px-3 py-2.5 space-y-1">
-                      <p className="text-[10px] font-black uppercase tracking-wider text-amber-700">
-                        Delivery partner delay
-                      </p>
-                      <p className="text-lg font-black text-amber-950">
-                        {selectedParcel.lateRefundRequest?.lateByLabel ||
-                          selectedParcel.pickupSla?.lateByLabel ||
-                          "Late"}
-                      </p>
-                      <p className="text-[11px] text-amber-800/90 font-medium">
-                        SLA {selectedParcel.pickupSla?.minutes || 30} min from
-                        accept
-                        {selectedParcel.acceptedAt
-                          ? ` · accepted ${new Date(
-                              selectedParcel.acceptedAt,
-                            ).toLocaleString("en-IN", {
-                              day: "numeric",
-                              month: "short",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}`
-                          : ""}
-                        {selectedParcel.lateRefundRequest?.deadlineAt ||
-                        selectedParcel.pickupSla?.deadlineAt
-                          ? ` · deadline ${new Date(
-                              selectedParcel.lateRefundRequest?.deadlineAt ||
-                                selectedParcel.pickupSla?.deadlineAt,
-                            ).toLocaleString("en-IN", {
-                              day: "numeric",
-                              month: "short",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}`
-                          : ""}
-                      </p>
-                      {selectedParcel.deliveryPartnerId?.name ? (
-                        <p className="text-[11px] text-amber-900 font-semibold">
-                          Captain: {selectedParcel.deliveryPartnerId.name}
-                          {selectedParcel.deliveryPartnerId.phone
-                            ? ` · ${selectedParcel.deliveryPartnerId.phone}`
-                            : ""}
-                        </p>
-                      ) : null}
-                    </div>
-                    {selectedParcel.lateRefundRequest.reason ? (
-                      <p className="text-xs text-amber-700 mt-2">
-                        Reason: {selectedParcel.lateRefundRequest.reason}
-                      </p>
-                    ) : null}
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-2 sm:items-end">
-                    <div className="flex-1">
-                      <label className="text-[10px] font-bold uppercase text-amber-700 tracking-wider">
-                        Wallet credit (₹)
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        step="0.01"
-                        value={lateRefundAmount}
-                        onChange={(e) => setLateRefundAmount(e.target.value)}
-                        placeholder={String(selectedParcel.fare || "")}
-                        className="mt-1 w-full rounded-xl border border-amber-200 bg-white px-3 py-2 text-sm font-bold text-slate-800 outline-none focus:ring-2 focus:ring-amber-300"
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      disabled={lateRefundSaving}
-                      onClick={async () => {
-                        setLateRefundSaving(true);
-                        try {
-                          const amount =
-                            lateRefundAmount === ""
-                              ? undefined
-                              : Number(lateRefundAmount);
-                          const res = await parcelApi.adminApproveLateRefund(
-                            selectedParcel._id,
-                            Number.isFinite(amount) ? { amount } : {},
-                          );
-                          if (res.data?.success) {
-                            toast.success("Refund credited to customer wallet");
-                            setSelectedParcel(res.data.result);
-                            setLateRefundAmount("");
-                            fetchData?.();
-                          } else {
-                            toast.error(res.data?.message || "Approve failed");
-                          }
-                        } catch (error) {
-                          toast.error(
-                            error.response?.data?.message || "Approve failed",
-                          );
-                        } finally {
-                          setLateRefundSaving(false);
-                        }
-                      }}
-                      className="px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider bg-brand-600 text-white hover:bg-brand-700 disabled:opacity-60">
-                      {lateRefundSaving ? "Saving..." : "Approve → Wallet"}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={lateRefundSaving}
-                      onClick={async () => {
-                        setLateRefundSaving(true);
-                        try {
-                          const res = await parcelApi.adminRejectLateRefund(
-                            selectedParcel._id,
-                            {},
-                          );
-                          if (res.data?.success) {
-                            toast.success("Late refund request rejected");
-                            setSelectedParcel(res.data.result);
-                            fetchData?.();
-                          } else {
-                            toast.error(res.data?.message || "Reject failed");
-                          }
-                        } catch (error) {
-                          toast.error(
-                            error.response?.data?.message || "Reject failed",
-                          );
-                        } finally {
-                          setLateRefundSaving(false);
-                        }
-                      }}
-                      className="px-4 py-2.5 rounded-xl text-xs font-black uppercase tracking-wider bg-white border border-amber-200 text-slate-700 hover:bg-amber-100 disabled:opacity-60">
-                      Reject
-                    </button>
-                  </div>
-                </div>
-              )}
-              {selectedParcel.lateRefundRequest?.status === "approved" && (
-                <div className="rounded-2xl border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-900 font-semibold space-y-1">
-                  <p>
-                    Late refund approved: ₹
-                    {Number(
-                      selectedParcel.lateRefundRequest.approvedAmount || 0,
-                    ).toFixed(2)}{" "}
-                    credited to customer wallet.
-                  </p>
-                  {(selectedParcel.lateRefundRequest.lateByLabel ||
-                    selectedParcel.pickupSla?.lateByLabel) && (
-                    <p className="text-xs font-medium text-brand-800">
-                      Partner was{" "}
-                      {selectedParcel.lateRefundRequest.lateByLabel ||
-                        selectedParcel.pickupSla?.lateByLabel}
-                      .
-                    </p>
-                  )}
-                </div>
-              )}
-              {selectedParcel.lateRefundRequest?.status === "rejected" && (
-                <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700 font-semibold">
-                  Late refund request was rejected.
-                </div>
-              )}
-
               {/* Grid details */}
               <div className="grid grid-cols-2 gap-4 text-xs">
                 <div className="bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
