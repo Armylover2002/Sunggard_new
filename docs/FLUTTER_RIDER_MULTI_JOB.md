@@ -9,7 +9,7 @@ Responses: `{ success, error, message, result }`.
 |---|---|---|
 | Nothing | Normal or express | Starts |
 | One or more **normal** | Normal | Starts (no limit) |
-| One or more **normal** | Express | Refused |
+| One or more **normal** | Express | Starts; the normal ones move back to the waiting list |
 | An **express** | Anything | Refused |
 
 `parcel.deliverySpeed` is `"normal"` or `"express"` (treat missing as normal).
@@ -18,6 +18,14 @@ Responses: `{ success, error, message, result }`.
 - **Waiting** = `isQueued == true`.
 - Accepting is unchanged: the first job starts immediately, later accepted jobs go to the waiting list and the rider taps Start.
 - **Offers keep coming while an express job is running.** The rider can accept normal or express offers; they wait in the waiting list and cannot be started until the express is delivered. The app must not hide or block offers just because the rider has a running job (it must only disable Start).
+
+**App change needed** (`up_next_page.dart`, `_canStart`): block only while an express job is running.
+
+```dart
+bool _canStart(ParcelTask job) => !_expressRunning;
+```
+
+After starting an express job, reload `GET /parcel/rider/assigned`: the paused jobs come back with `isQueued: true` and status `ACCEPTED`. Start them again after the express is delivered. The server can also refuse with 409 if a parcel is already picked up.
 
 ## API
 
@@ -51,7 +59,7 @@ The list can contain **several running jobs**. Do not take only the first one. I
 ## Test checklist
 
 1. Accept three normal jobs, start all three, switch between them.
-2. With normal jobs running, Start on an express job is disabled.
+2. With normal jobs running, Start on an express job is enabled; after it, the normal jobs are in the waiting list.
 3. Start an express job with nothing running; Start on every other job is disabled.
 4. Deliver the express job; Start is enabled again.
 5. Enter an OTP on job A, switch to job B: the field is empty.

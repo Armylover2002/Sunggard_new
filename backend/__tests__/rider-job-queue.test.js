@@ -221,17 +221,32 @@ describe("startQueuedParcel", () => {
     );
 
   test.each([
-    ["an express job is running", "normal", "express"],
-    ["an express is asked to start beside a normal job", "express", "normal"],
-    ["two express jobs", "express", "express"],
+    ["an express job is running", "normal", { deliverySpeed: "express", status: "ACCEPTED" }],
+    ["an express would interrupt a parcel already in hand", "express", { deliverySpeed: "normal", status: "PICKED_UP" }],
+    ["two express jobs", "express", { deliverySpeed: "express", status: "ACCEPTED" }],
   ])("refused when %s", async (_name, target, running) => {
     queued(target);
-    mockParcelFind.mockImplementation(() => chain([{ deliverySpeed: running }]));
+    mockParcelFind.mockImplementation(() => chain([running]));
     await expect(startQueuedParcel(riderId, parcelId)).rejects.toMatchObject({
       statusCode: 409,
       code: "ACTIVE_JOB_IN_PROGRESS",
     });
     expect(mockParcelFindOneAndUpdate).not.toHaveBeenCalled();
+  });
+
+  test("an express starts over normal jobs and sends them back to waiting", async () => {
+    queued("express");
+    mockParcelFind.mockImplementation(() => chain([{ _id: "n1", deliverySpeed: "normal", status: "PICKUP_REACHED" }]));
+    mockParcelFindOneAndUpdate
+      .mockImplementationOnce(() => chain({ _id: parcelId, customerId: "c", toObject: () => ({ _id: parcelId }) }))
+      .mockImplementationOnce(() => chain({ _id: "n1", customerId: "c2", status: "ACCEPTED" }));
+
+    await startQueuedParcel(riderId, parcelId);
+
+    const [filter, update] = mockParcelFindOneAndUpdate.mock.calls[1];
+    expect(filter._id).toBe("n1");
+    expect(update.$set).toMatchObject({ isQueued: true, status: "ACCEPTED" });
+    expect(mockEmitToCustomer).toHaveBeenCalledWith("c2", expect.objectContaining({ event: "parcel:status:update" }));
   });
 
   test("a normal job starts beside other running normal jobs", async () => {

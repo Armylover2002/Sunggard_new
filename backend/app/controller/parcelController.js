@@ -1609,7 +1609,9 @@ export const adminAssignRider = async (req, res) => {
     parcel.status = "ACCEPTED";
     // Admin assignment starts the job directly, unless that would run it next
     // to an express delivery; then it waits in the rider's list.
-    const mustWait = Boolean(startBlockReason(await findRunningJobs(rider._id, parcel._id), parcel));
+    const running = await findRunningJobs(rider._id, parcel._id);
+    const mustWait =
+      running.length > 0 && (parcel.deliverySpeed === "express" || Boolean(startBlockReason(running, parcel)));
     parcel.isQueued = mustWait;
     parcel.queuedAt = mustWait ? new Date() : null;
     parcel.acceptedAt = new Date();

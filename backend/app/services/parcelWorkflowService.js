@@ -27,7 +27,7 @@ import {
   riderCapacity,
   markDeliveryPartnerBusy,
 } from "./deliveryBusyService.js";
-import { startBlockReason } from "../utils/parcelStartRule.js";
+import { PAUSABLE_STATUSES, startBlockReason } from "../utils/parcelStartRule.js";
 import { recordParcelEvent, PARCEL_EVENT_ACTOR } from "./parcelEventService.js";
 import { assertRiderCanTakeJobs } from "./porter/riderCashLimitService.js";
 
@@ -1309,8 +1309,37 @@ export function findRunningJobs(deliveryOid, excludeId) {
     isQueued: { $ne: true },
     _id: { $ne: excludeId },
   })
-    .select("deliverySpeed")
+    .select("deliverySpeed status")
     .lean();
+}
+
+/**
+ * An express courier has started: send the rider's other, not yet picked up,
+ * couriers back to the waiting list. They return to ACCEPTED because the rider
+ * is leaving, so "rider on the way / arrived" would no longer be true.
+ */
+async function pauseRunningJobs(deliveryOid, jobs, now) {
+  for (const job of jobs) {
+    const paused = await Parcel.findOneAndUpdate(
+      { _id: job._id, deliveryPartnerId: deliveryOid, isQueued: { $ne: true }, status: { $in: PAUSABLE_STATUSES } },
+      { $set: { isQueued: true, queuedAt: now, status: "ACCEPTED" } },
+      { new: true },
+    ).select("-otp").lean();
+    if (!paused) continue;
+    await recordParcelEvent({
+      parcelId: paused._id,
+      status: "ACCEPTED",
+      previousStatus: job.status,
+      actor: PARCEL_EVENT_ACTOR.DELIVERY,
+      actorId: deliveryOid,
+      note: "Rider paused this delivery for an express courier",
+    });
+    emitToAdmins("parcel:status:update", paused);
+    emitToCustomer(paused.customerId, {
+      event: "parcel:status:update",
+      payload: { parcelId: String(paused._id), status: paused.status, isQueued: true, parcel: paused },
+    });
+  }
 }
 
 /**
@@ -1382,11 +1411,13 @@ export async function startQueuedParcel(deliveryId, parcelId) {
 
   // Two Starts tapped at once can both pass the check above; look again now
   // that this one is running, and put it back if the express rule is broken.
-  const clash = startBlockReason(await findRunningJobs(deliveryOid, parcelId), parcel);
+  const others = await findRunningJobs(deliveryOid, parcelId);
+  const clash = startBlockReason(others, parcel);
   if (clash) {
     await Parcel.updateOne({ _id: parcelId }, { $set: { isQueued: true } });
     throw refuse(clash);
   }
+  if (parcel.deliverySpeed === "express") await pauseRunningJobs(deliveryOid, others, now);
 
   await markDeliveryPartnerBusy(deliveryOid);
 

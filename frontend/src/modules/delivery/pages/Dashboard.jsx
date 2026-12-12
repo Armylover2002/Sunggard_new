@@ -165,7 +165,11 @@ const Dashboard = () => {
     setStartingId(parcelId);
     try {
       await parcelApi.riderStartParcel(parcelId);
-      toast.success("Courier started. Customer can now track you.");
+      toast.success(
+        parcel.deliverySpeed === "express" && activeParcels.length
+          ? "Express started. Your other couriers are back in Waiting."
+          : "Courier started. Customer can now track you.",
+      );
       navigate(`/delivery/parcel-task/${parcelId}`);
     } catch (error) {
       toast.error(error.response?.data?.message || "Could not start this courier");
@@ -418,7 +422,7 @@ const Dashboard = () => {
             {activeParcels.length > 0 && (
               <p className="text-xs text-slate-500 mb-3">
                 {startBlockReason(activeParcels, null) ||
-                  "You can start more normal couriers now. Express couriers run alone."}
+                  "You can start more normal couriers now. Starting an express one moves these back to Waiting."}
               </p>
             )}
             <div className="space-y-3">
