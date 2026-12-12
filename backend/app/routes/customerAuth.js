@@ -12,7 +12,7 @@ import {
     createWalletTopup,
     verifyWalletTopup,
 } from "../controller/customerWalletController.js";
-import { verifyToken, requireActiveCustomer } from "../middleware/authMiddleware.js";
+import { verifyToken, allowRoles, requireActiveCustomer } from "../middleware/authMiddleware.js";
 import {
     authRouteRateLimiter,
     createContentLengthGuard,
@@ -29,13 +29,13 @@ router.post("/send-login-otp", authRouteRateLimiter, otpRouteRateLimiter, smallA
 router.post("/verify-otp", authRouteRateLimiter, otpRouteRateLimiter, smallAuthPayload, verifyCustomerOTP);
 
 // Profile routes
-router.get("/profile", verifyToken, requireActiveCustomer, getCustomerProfile);
-router.put("/profile", verifyToken, requireActiveCustomer, updateCustomerProfile);
+router.get("/profile", verifyToken, allowRoles("customer", "user"), requireActiveCustomer, getCustomerProfile);
+router.put("/profile", verifyToken, allowRoles("customer", "user"), requireActiveCustomer, updateCustomerProfile);
 
 // Wallet
-router.get("/transactions", verifyToken, getCustomerTransactions);
-router.get("/wallet", verifyToken, requireActiveCustomer, getWalletSummary);
-router.post("/wallet/topup", verifyToken, requireActiveCustomer, createWalletTopup);
-router.post("/wallet/topup/verify", verifyToken, requireActiveCustomer, verifyWalletTopup);
+router.get("/transactions", verifyToken, allowRoles("customer", "user"), getCustomerTransactions);
+router.get("/wallet", verifyToken, allowRoles("customer", "user"), requireActiveCustomer, getWalletSummary);
+router.post("/wallet/topup", verifyToken, allowRoles("customer", "user"), requireActiveCustomer, createWalletTopup);
+router.post("/wallet/topup/verify", verifyToken, allowRoles("customer", "user"), requireActiveCustomer, verifyWalletTopup);
 
 export default router;

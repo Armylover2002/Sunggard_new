@@ -37,7 +37,7 @@ import {
   applyBillableDaysToFare,
   computeParcelDailyFare,
 } from "../utils/parcelFare.js";
-import { createParcelCodRemitRazorpayOrder } from "../services/parcelRazorpayService.js";
+import { verifyParcelRazorpaySignature, createParcelCodRemitRazorpayOrder } from "../services/parcelRazorpayService.js";
 import { isZoneGatingActive, resolveZoneForPoint } from "../services/deliveryZoneService.js";
 import {
   openBookingPayment,
@@ -60,6 +60,8 @@ import {
   getSettledParcelEarnings,
 } from "../services/parcelRiderSettlementService.js";
 import { rebaseGstAfterDiscount } from "../utils/gst.js";
+import { incrementWindowCounter } from "../utils/otpRateLimit.js";
+import { uploadToCloudinary } from "../services/mediaService.js";
 import { resolvePickupSchedule } from "../utils/parcelSchedule.js";
 import { roundCurrency } from "../utils/money.js";
 import { recordParcelEvent, PARCEL_EVENT_ACTOR } from "../services/parcelEventService.js";
@@ -617,7 +619,9 @@ function checkReceiverAddress(address) {
   return null;
 }
 
-const PARCEL_PAYMENT_METHODS = ["UPI", "CARD", "WALLET", "COD"];
+// No "CARD": it had no checkout, so a booking went to riders unpaid. Cards are
+// paid through the online ("UPI") gateway sheet.
+const PARCEL_PAYMENT_METHODS = ["UPI", "WALLET", "COD"];
 
 /**
  * How long an unpaid UPI parcel stays eligible to be resumed rather than
@@ -1226,13 +1230,37 @@ export const getParcelHistory = async (req, res) => {
      * a booking the customer made — nothing was paid and no rider was ever
      * sent — so it does not belong in their waybill history.
      */
-    const parcels = await Parcel.find(visibleParcels({ customerId: req.user.id }))
-      .populate("deliveryPartnerId", "name phone vehicleType")
-      .sort({ createdAt: -1 })
-      .limit(200)
-      .lean();
+    const filter = visibleParcels({ customerId: req.user.id });
+    const query = () =>
+      Parcel.find(filter)
+        .select(`${LIST_EXCLUDE} -searchMeta -skippedBy -offerTimeoutBy`)
+        .populate("deliveryPartnerId", "name phone vehicleType")
+        .sort({ createdAt: -1 });
 
-    return handleResponse(res, 200, "Courier history retrieved successfully", parcels);
+    // Without `page` the reply stays a plain array, as existing apps expect.
+    if (req.query.page === undefined) {
+      const all = await query().limit(200).lean();
+      return handleResponse(res, 200, "Courier history retrieved successfully", all);
+    }
+
+    const page = Math.max(1, parseInt(req.query.page, 10) || 1);
+    const limit = Math.min(50, Math.max(1, parseInt(req.query.limit, 10) || 20));
+    const skip = (page - 1) * limit;
+    const [parcels, total] = await Promise.all([
+      query().skip(skip).limit(limit).lean(),
+      Parcel.countDocuments(filter),
+    ]);
+
+    return handleResponse(res, 200, "Courier history retrieved successfully", {
+      parcels,
+      pagination: {
+        page,
+        limit,
+        total,
+        totalPages: Math.ceil(total / limit),
+        hasMore: skip + parcels.length < total,
+      },
+    });
   } catch (error) {
     return handleResponse(res, 500, error.message);
   }
@@ -1433,6 +1461,12 @@ export const cancelParcelByCustomer = async (req, res) => {
    ADMIN CONTROLLERS
    ========================================================================== */
 
+/**
+ * Lists never show the proof photos, which can be base64 strings of hundreds
+ * of KB each (4 MB for 42 bookings). The single-booking endpoints still return them.
+ */
+const LIST_EXCLUDE = "-pickupProofImage -deliveryProofImage";
+
 /** Customer: what cancelling right now would cost. Moves no money. */
 export const getCancelPreview = async (req, res) => {
   try {
@@ -1472,7 +1506,7 @@ export const adminGetParcels = async (req, res) => {
     // no reason to ship them on every row. The single-parcel detail view
     // (adminGetParcelById/trackParcel) still returns the full document.
     const parcels = await Parcel.find(filter)
-      .select("-otp -codOnlineQr -searchMeta")
+      .select(`-otp -codOnlineQr -searchMeta ${LIST_EXCLUDE}`)
       .populate("customerId", "name phone email")
       .populate("deliveryPartnerId", "name phone vehicleType")
       .populate("courierCompanyId", "name phone")
@@ -1923,7 +1957,7 @@ export const riderGetAssignedParcels = async (req, res) => {
       deliveryPartnerId: req.user.id,
       status: { $ne: "DELIVERED" }
     })
-      .select("-otp")
+      .select(`-otp ${LIST_EXCLUDE}`)
       .populate("customerId", "name phone")
       .populate("sellerId", "name shopName phone address location")
       .populate("courierCompanyId", "name phone")
@@ -2018,6 +2052,23 @@ export const getParcelRoute = async (req, res) => {
   }
 };
 
+/** Turns a `data:image/...` string into a stored file URL; anything else is returned as is. */
+async function storeInlineImage(value) {
+  const match = /^data:(image\/[a-z0-9.+-]+);base64,(.+)$/i.exec(value);
+  if (!match) return value;
+  try {
+    const url = await uploadToCloudinary(Buffer.from(match[2], "base64"), "proofs", {
+      mimeType: match[1],
+      resourceType: "image",
+    });
+    return url || value;
+  } catch (error) {
+    // The delivery must not fail because image storage is unavailable.
+    logger.warn("pickup_proof_store_failed", { message: error?.message });
+    return value;
+  }
+}
+
 export const riderUpdateStatus = async (req, res) => {
   try {
     const { parcelId, status, pickupProofImage } = req.body;
@@ -2092,6 +2143,14 @@ export const riderUpdateStatus = async (req, res) => {
           "Enter the customer OTP to confirm courier pickup",
         );
       }
+      // A 4-digit code is guessable without a limit.
+      const attemptAllowed = await incrementWindowCounter(`pickup-otp:${parcel._id}`, {
+        limit: 10,
+        windowSeconds: 900,
+      });
+      if (!attemptAllowed) {
+        return handleResponse(res, 429, "Too many wrong attempts. Try again in 15 minutes.");
+      }
       if (providedOtp !== String(parcel.otp || "").trim()) {
         return handleResponse(res, 400, "Invalid pickup OTP");
       }
@@ -2109,7 +2168,7 @@ export const riderUpdateStatus = async (req, res) => {
           "Upload a pickup photo proof at the customer location",
         );
       }
-      parcel.pickupProofImage = proofUrl;
+      parcel.pickupProofImage = await storeInlineImage(proofUrl);
     }
 
     const previousStatus = parcel.status;

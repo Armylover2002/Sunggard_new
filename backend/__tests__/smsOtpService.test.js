@@ -48,6 +48,11 @@ jest.unstable_mockModule("jsonwebtoken", () => ({
   default: { sign: mockJwtSign },
 }));
 
+// The session bump is covered by role-session.test.js.
+jest.unstable_mockModule("../app/services/sessionService.js", () => ({
+  bumpOwnSession: jest.fn(async () => 3),
+}));
+
 const { sendSmsOtp, verifySmsOtp, __testables } = await import(
   "../app/modules/otp/otp.service.js"
 );
@@ -172,7 +177,7 @@ describe("sms OTP service", () => {
     expect(mockOtpDeleteOne).toHaveBeenCalledWith({ _id: "otp-session-id" });
     expect(customer.save).toHaveBeenCalled();
     expect(mockJwtSign).toHaveBeenCalledWith(
-      { id: "customer-1", role: "customer" },
+      { id: "customer-1", role: "customer", sv: 3 },
       "test-secret",
       { expiresIn: "7d" },
     );

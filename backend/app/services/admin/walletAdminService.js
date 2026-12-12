@@ -1,7 +1,7 @@
 import Transaction from "../../models/transaction.js";
 import Notification from "../../models/notification.js";
 import { translate, normalizeLanguage } from "../../modules/notifications/notification.i18n.js";
-import { getOrCreateWallet } from "../finance/walletService.js";
+import { mutateWallet } from "../finance/walletService.js";
 import { OWNER_TYPE } from "../../constants/finance.js";
 import { addMoney, roundCurrency } from "../../utils/money.js";
 import { buildKey, invalidate } from "../cacheService.js";
@@ -104,12 +104,17 @@ export async function updateWithdrawalStatusById({ id, status, reason }) {
   }
 
   const previousStatus = transaction.status;
+  const claimed = await Transaction.findOneAndUpdate(
+    { _id: id, status: previousStatus },
+    { $set: { status, ...(reason ? { notes: reason } : {}) } },
+  );
+  if (!claimed) {
+    throw new Error("This request was just updated by someone else. Please refresh.");
+  }
   transaction.status = status;
   if (reason) {
     transaction.notes = reason;
   }
-
-  await transaction.save();
 
   // On first approval: mark wallet payout + invalidate rider caches so UI updates.
   if (
@@ -137,14 +142,13 @@ async function applySettledWithdrawalSideEffects(transaction) {
 
   if (ownerType) {
     try {
-      const wallet = await getOrCreateWallet(ownerType, userId);
-      const available = roundCurrency(wallet.availableBalance || 0);
       // Delivery earnings often live only on Transaction rows, so available
       // may be 0 — still record totalDebited for wallet summary.
-      const debitFromAvailable = Math.min(available, amount);
-      wallet.availableBalance = roundCurrency(available - debitFromAvailable);
-      wallet.totalDebited = addMoney(wallet.totalDebited || 0, amount);
-      await wallet.save();
+      await mutateWallet(ownerType, userId, (wallet) => {
+        const available = roundCurrency(wallet.availableBalance || 0);
+        wallet.availableBalance = roundCurrency(available - Math.min(available, amount));
+        wallet.totalDebited = addMoney(wallet.totalDebited || 0, amount);
+      });
     } catch (err) {
       console.error(
         "[withdrawal] wallet debit failed:",

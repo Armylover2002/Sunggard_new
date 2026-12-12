@@ -157,6 +157,23 @@ export async function getOrCreateWallet(ownerType, ownerId, { session } = {}) {
   return wallet;
 }
 
+/**
+ * Read, change and save one wallet; on a concurrent change, start again from a
+ * fresh read. `mutate` may throw (insufficient balance), which is not retried.
+ */
+export async function mutateWallet(ownerType, ownerId, mutate, { session } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    const wallet = await getOrCreateWallet(ownerType, ownerId, { session });
+    const result = mutate(wallet);
+    try {
+      await wallet.save({ session });
+      return { wallet, result };
+    } catch (error) {
+      if (error?.name !== "VersionError" || attempt >= 25) throw error;
+    }
+  }
+}
+
 export async function creditWallet({
   ownerType,
   ownerId,
@@ -182,17 +199,15 @@ export async function creditWallet({
   syncUserWalletBalance = true,
 }) {
   const normalizedAmount = assertPositiveAmount(amount);
-  const wallet = await getOrCreateWallet(ownerType, ownerId, { session });
-
-  if (wallet.status !== WALLET_STATUS.ACTIVE) {
-    throw new Error("Wallet is not active");
-  }
-
-  const before = wallet[`${bucket}Balance`];
-  wallet[`${bucket}Balance`] = addMoney(before, normalizedAmount);
-  wallet.totalCredited = addMoney(wallet.totalCredited, normalizedAmount);
-
-  await wallet.save({ session });
+  const { wallet, result: before } = await mutateWallet(ownerType, ownerId, (doc) => {
+    if (doc.status !== WALLET_STATUS.ACTIVE) {
+      throw new Error("Wallet is not active");
+    }
+    const previous = doc[`${bucket}Balance`];
+    doc[`${bucket}Balance`] = addMoney(previous, normalizedAmount);
+    doc.totalCredited = addMoney(doc.totalCredited, normalizedAmount);
+    return previous;
+  }, { session });
 
   const beforeRounded = roundCurrency(before);
   const afterRounded = roundCurrency(wallet[`${bucket}Balance`]);
@@ -260,21 +275,19 @@ export async function debitWallet({
   syncUserWalletBalance = true,
 }) {
   const normalizedAmount = assertPositiveAmount(amount);
-  const wallet = await getOrCreateWallet(ownerType, ownerId, { session });
-
-  if (wallet.status !== WALLET_STATUS.ACTIVE) {
-    throw new Error("Wallet is not active");
-  }
-
   const field = `${bucket}Balance`;
-  const before = roundCurrency(wallet[field] || 0);
-  if (before < normalizedAmount) {
-    throw new Error(`Insufficient ${bucket} balance`);
-  }
-
-  wallet[field] = roundCurrency(before - normalizedAmount);
-  wallet.totalDebited = addMoney(wallet.totalDebited, normalizedAmount);
-  await wallet.save({ session });
+  const { wallet, result: before } = await mutateWallet(ownerType, ownerId, (doc) => {
+    if (doc.status !== WALLET_STATUS.ACTIVE) {
+      throw new Error("Wallet is not active");
+    }
+    const previous = roundCurrency(doc[field] || 0);
+    if (previous < normalizedAmount) {
+      throw new Error(`Insufficient ${bucket} balance`);
+    }
+    doc[field] = roundCurrency(previous - normalizedAmount);
+    doc.totalDebited = addMoney(doc.totalDebited, normalizedAmount);
+    return previous;
+  }, { session });
 
   const afterRounded = roundCurrency(wallet[field]);
 
@@ -338,18 +351,19 @@ export async function movePendingToAvailable({
   syncUserWalletBalance = true,
 }) {
   const normalizedAmount = assertPositiveAmount(amount);
-  const wallet = await getOrCreateWallet(ownerType, ownerId, { session });
-
-  if (wallet.pendingBalance < normalizedAmount) {
-    throw new Error("Insufficient pending balance");
-  }
-
-  const pendingBefore = roundCurrency(wallet.pendingBalance);
-  const availableBefore = roundCurrency(wallet.availableBalance);
-
-  wallet.pendingBalance = roundCurrency(wallet.pendingBalance - normalizedAmount);
-  wallet.availableBalance = roundCurrency(wallet.availableBalance + normalizedAmount);
-  await wallet.save({ session });
+  const { wallet, result } = await mutateWallet(ownerType, ownerId, (doc) => {
+    if (doc.pendingBalance < normalizedAmount) {
+      throw new Error("Insufficient pending balance");
+    }
+    const previous = {
+      pendingBefore: roundCurrency(doc.pendingBalance),
+      availableBefore: roundCurrency(doc.availableBalance),
+    };
+    doc.pendingBalance = roundCurrency(doc.pendingBalance - normalizedAmount);
+    doc.availableBalance = roundCurrency(doc.availableBalance + normalizedAmount);
+    return previous;
+  }, { session });
+  const { pendingBefore, availableBefore } = result;
 
   // Phase 4 P4-3: legacy mirror — pending→available is a net increase
   // to the available bucket which is what `User.walletBalance` tracks.
@@ -428,9 +442,12 @@ export async function updateCashInHand({
     };
   }
 
-  const before = roundCurrency(wallet.cashInHand || 0);
-  wallet.cashInHand = clampMoney(before + delta, 0);
-  await wallet.save({ session });
+  const { result: before } = await mutateWallet(ownerType, ownerId, (doc) => {
+    const previous = roundCurrency(doc.cashInHand || 0);
+    doc.cashInHand = clampMoney(previous + delta, 0);
+    wallet.cashInHand = doc.cashInHand;
+    return previous;
+  }, { session });
 
   const afterRounded = roundCurrency(wallet.cashInHand);
 

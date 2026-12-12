@@ -55,7 +55,9 @@ const walletSchema = new mongoose.Schema(
       default: {},
     },
   },
-  { timestamps: true },
+  // A save made from a stale read is rejected (and retried by walletService)
+  // instead of silently overwriting a concurrent debit or credit.
+  { timestamps: true, optimisticConcurrency: true },
 );
 
 walletSchema.index(

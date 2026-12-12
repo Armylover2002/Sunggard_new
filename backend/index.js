@@ -156,8 +156,15 @@ function createApp() {
   
   app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY));
 
+  // Browsers from other sites are refused in production. Requests with no
+  // Origin (the mobile apps, server-to-server) are not affected.
+  const corsOrigin =
+    process.env.NODE_ENV === "production"
+      ? (origin, callback) => callback(null, !origin || [...allowedOrigins].includes(origin))
+      : true;
+
   const corsOptions = {
-    origin: true,
+    origin: corsOrigin,
     credentials: true,
     methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     allowedHeaders: [
@@ -273,7 +280,7 @@ async function startHttpServer() {
   const allowedOrigins = parseAllowedOrigins();
   const io = new Server(server, {
     cors: {
-      origin: true,
+      origin: process.env.NODE_ENV === "production" ? [...allowedOrigins] : true,
       methods: ["GET", "POST"],
       credentials: true,
     },

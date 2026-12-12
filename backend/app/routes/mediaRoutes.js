@@ -12,7 +12,7 @@ import {
 import logger from "../services/logger.js";
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
 const VALID_ENTITY_TYPES = [
   "product",

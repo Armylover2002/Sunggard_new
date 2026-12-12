@@ -4,7 +4,7 @@ import { getPublicSettings, updateSettings, uploadSettingsImage } from "../contr
 import { verifyToken, allowRoles } from "../middleware/authMiddleware.js";
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
 // Public: anyone can read settings (frontend, admin pre-fill)
 router.get("/", getPublicSettings);

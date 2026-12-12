@@ -553,4 +553,8 @@ parcelSchema.statics.cleanupLegacyFields = async function () {
   );
 };
 
+// History (a customer's bookings, newest first) and the rider's job list.
+parcelSchema.index({ customerId: 1, createdAt: -1 });
+parcelSchema.index({ deliveryPartnerId: 1, status: 1, createdAt: -1 });
+
 export default mongoose.model("Parcel", parcelSchema);

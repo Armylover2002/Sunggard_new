@@ -21,9 +21,10 @@ function hash(value) {
 }
 
 export function getClientIp(req) {
-  const forwarded = req.headers["x-forwarded-for"];
-  if (typeof forwarded === "string" && forwarded.trim()) {
-    return forwarded.split(",")[0].trim();
+  // Set (and overwritten) by nginx in front of the app; callers cannot spoof it.
+  const realIp = req.headers["x-real-ip"];
+  if (typeof realIp === "string" && realIp.trim()) {
+    return realIp.trim();
   }
   return req.ip || req.socket?.remoteAddress || "unknown";
 }

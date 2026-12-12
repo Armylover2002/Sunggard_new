@@ -164,6 +164,8 @@ const deliverySchema = new mongoose.Schema(
          * Bumped when the same phone number logs in as the other role, which
          * signs that role out everywhere (see services/sessionService.js).
          */
+        /** Held while a withdrawal request is being checked and created. */
+        withdrawalLockedUntil: { type: Date, select: false },
         sessionVersion: {
             type: Number,
             default: 0,

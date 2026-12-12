@@ -288,6 +288,11 @@ export const signupDelivery = async (req, res) => {
             return handleResponse(res, 400, "Please select the zone you will deliver in");
         }
 
+        const lock = await Delivery.findOne({ phone }).select("+otpLockedUntil").lean();
+        if (lock?.otpLockedUntil > new Date()) {
+            return handleResponse(res, 423, "Too many wrong codes. Please try again later.");
+        }
+
         let otp = await generateOTP(phone);
 
         let aadharUrl = delivery?.documents?.aadhar || "";
@@ -420,8 +425,10 @@ export const signupDelivery = async (req, res) => {
             delivery.pendingSubmissionAt = new Date();
             delivery.otp = otp;
             delivery.otpExpiry = Date.now() + otpExpiryMs();
-            delivery.otpFailedAttempts = 0;
-            delivery.otpLockedUntil = undefined;
+            if (lock?.otpLockedUntil) {
+                delivery.otpFailedAttempts = 0;
+                delivery.otpLockedUntil = undefined;
+            }
             await delivery.save();
         }
 
@@ -488,12 +495,19 @@ export const loginDelivery = async (req, res) => {
             );
         }
 
+        const lock = await Delivery.findOne({ phone }).select("+otpLockedUntil").lean();
+        if (lock?.otpLockedUntil > new Date()) {
+            return handleResponse(res, 423, "Too many wrong codes. Please try again later.");
+        }
+
         let otp = await generateOTP(phone);
 
         delivery.otp = otp;
         delivery.otpExpiry = Date.now() + otpExpiryMs();
-        delivery.otpFailedAttempts = 0;
-        delivery.otpLockedUntil = undefined;
+        if (lock?.otpLockedUntil) {
+            delivery.otpFailedAttempts = 0;
+            delivery.otpLockedUntil = undefined;
+        }
         await delivery.save();
 
         const delivery_sms = await deliverOtpSms(phone, otp);

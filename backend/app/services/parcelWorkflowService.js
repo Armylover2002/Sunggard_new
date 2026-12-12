@@ -724,8 +724,8 @@ export async function startParcelBroadcast(parcelDoc) {
 
   const parcelId = parcelDoc._id?.toString?.() || String(parcelDoc._id);
 
-  const updated = await Parcel.findByIdAndUpdate(
-    parcelDoc._id,
+  const updated = await Parcel.findOneAndUpdate(
+    { _id: parcelDoc._id, status: "REQUESTED", deliveryPartnerId: null },
     { $set: { status: "SEARCHING" } },
     { new: true },
   );
@@ -1122,7 +1122,7 @@ export async function parcelAcceptAtomic(deliveryId, parcelId, idempotencyKey, {
     try {
       const redis = getRedisClient();
       if (redis) {
-        const cacheKey = `idem:parcel_accept:${parcelId}:${idempotencyKey}`;
+        const cacheKey = `idem:parcel_accept:${parcelId}:${deliveryOid}:${idempotencyKey}`;
         const hit = await redis.get(cacheKey);
         if (hit) {
           const parcel = await Parcel.findById(parcelId)
@@ -1271,7 +1271,7 @@ export async function parcelAcceptAtomic(deliveryId, parcelId, idempotencyKey, {
       const redis = getRedisClient();
       if (redis) {
         await redis.set(
-          `idem:parcel_accept:${parcelId}:${idempotencyKey}`,
+          `idem:parcel_accept:${parcelId}:${deliveryOid}:${idempotencyKey}`,
           "1",
           "EX",
           86400,
@@ -1540,9 +1540,16 @@ export async function parcelRejectAtomic(deliveryId, parcelId, { timeout = false
     {
       // A timeout is not a rejection: it goes to its own list so history stays accurate.
       $addToSet: timeout ? { offerTimeoutBy: deliveryOid } : { skippedBy: deliveryOid },
-      $set: { "searchMeta.offeredTo": null, "searchMeta.offeredAt": null },
     },
   );
+  // Release the live offer only if it is this rider's; a reject must never
+  // clear an offer another rider is looking at.
+  if (updated && String(updated.searchMeta?.offeredTo || "") === String(deliveryOid)) {
+    await Parcel.updateOne(
+      { _id: parcelId, status: "SEARCHING", "searchMeta.offeredTo": deliveryOid },
+      { $set: { "searchMeta.offeredTo": null, "searchMeta.offeredAt": null } },
+    );
+  }
 
   // Only advance if this rider was actually the one currently holding the
   // offer — a reject on a parcel already moved on (or already accepted by

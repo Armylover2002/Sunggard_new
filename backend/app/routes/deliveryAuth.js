@@ -38,7 +38,7 @@ import { verifyToken, allowRoles, requireActiveDelivery } from "../middleware/au
 import multer from "multer";
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
 router.post(
   "/send-signup-otp",
@@ -55,16 +55,16 @@ router.get("/check-phone/:phone", checkDeliveryPhone);
 // Profile routes — GET /profile stays reachable without requireActiveDelivery
 // so a deactivated rider's app can still load their own profile (and see why
 // they're locked out) rather than getting a bare, unexplained 403 on launch.
-router.get("/profile", verifyToken, getDeliveryProfile);
-router.put("/profile", verifyToken, requireActiveDelivery, updateDeliveryProfile);
+router.get("/profile", verifyToken, allowRoles("delivery"), getDeliveryProfile);
+router.put("/profile", verifyToken, allowRoles("delivery"), requireActiveDelivery, updateDeliveryProfile);
 // No requireActiveDelivery: a deactivated rider must still be able to sign out.
-router.post("/logout", verifyToken, logoutDelivery);
-router.get("/stats", verifyToken, requireActiveDelivery, getDeliveryStats);
+router.post("/logout", verifyToken, allowRoles("delivery"), logoutDelivery);
+router.get("/stats", verifyToken, allowRoles("delivery"), requireActiveDelivery, getDeliveryStats);
 router.get("/ratings", verifyToken, allowRoles("delivery"), requireActiveDelivery, getMyRiderRatings);
 // Changing vehicle details goes through admin approval — see riderVehicleChangeService.
 router.post("/vehicle-change", verifyToken, allowRoles("delivery"), requireActiveDelivery, riderRequestVehicleChange);
 router.delete("/vehicle-change", verifyToken, allowRoles("delivery"), requireActiveDelivery, riderCancelVehicleChange);
-router.get("/earnings", verifyToken, requireActiveDelivery, getDeliveryEarnings);
+router.get("/earnings", verifyToken, allowRoles("delivery"), requireActiveDelivery, getDeliveryEarnings);
 router.get("/wallet/summary", verifyToken, allowRoles("delivery"), requireActiveDelivery, getRiderWalletSummaryController);
 router.get(
   "/order-history",
@@ -73,8 +73,8 @@ router.get(
   requireActiveDelivery,
   getMyDeliveryOrders,
 );
-router.post("/request-withdrawal", verifyToken, requireActiveDelivery, requestWithdrawal);
-router.post("/location", verifyToken, requireActiveDelivery, updateDeliveryLocation);
+router.post("/request-withdrawal", verifyToken, allowRoles("delivery"), requireActiveDelivery, requestWithdrawal);
+router.post("/location", verifyToken, allowRoles("delivery"), requireActiveDelivery, updateDeliveryLocation);
 
 // Where withdrawals get paid — owned by the rider, read by the admin.
 router.put(

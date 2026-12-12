@@ -164,8 +164,11 @@ export async function issueCustomerOtp({
   const otp = await generateOTP(phone);
   customer.otpHash = hashOtp(phone, otp);
   customer.otpExpiresAt = new Date(now.getTime() + OTP_EXPIRY_MINUTES() * 60 * 1000);
-  customer.otpFailedAttempts = 0;
-  customer.otpLockedUntil = null;
+  // Only an expired lockout resets the count (an active one was refused above).
+  if (customer.otpLockedUntil) {
+    customer.otpFailedAttempts = 0;
+    customer.otpLockedUntil = null;
+  }
   customer.otpLastSentAt = now;
   customer.otpSessionVersion = (customer.otpSessionVersion || 0) + 1;
 

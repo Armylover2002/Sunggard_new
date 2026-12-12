@@ -16,10 +16,9 @@ const MOCK_OTP = "1234";
  * `USE_REAL_SMS` is kept as a fallback for older deployments that set it
  * directly, but `USE_DEFAULT_OTP` wins whenever it's present.
  *
- * Mock mode is deliberately permitted in production: it is how this deployment
- * runs before launch. If real SMS is requested but MSG91 isn't configured yet,
- * this stays in mock mode instead of breaking every login — flip
- * USE_DEFAULT_OTP to false once the admin has saved the MSG91 keys.
+ * Mock mode is permitted in production only when asked for. If real SMS is
+ * requested in production but MSG91 isn't configured, sends fail with an error
+ * instead of quietly accepting 1234 for every account.
  */
 export const useRealSMS = async () => {
   const defaultOtpSet =
@@ -28,7 +27,7 @@ export const useRealSMS = async () => {
     ? !(process.env.USE_DEFAULT_OTP === "true" || process.env.USE_DEFAULT_OTP === "1")
     : process.env.USE_REAL_SMS === "true" || process.env.USE_REAL_SMS === "1";
 
-  return wantsRealSms && (await hasMsg91Config());
+  return wantsRealSms && (process.env.NODE_ENV === "production" || (await hasMsg91Config()));
 };
 
 const OTP_LENGTH = Math.max(4, parseInt(process.env.OTP_LENGTH || "4", 10));

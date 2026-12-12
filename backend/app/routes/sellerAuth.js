@@ -17,7 +17,7 @@ import {
 import multer from "multer";
 
 const router = express.Router();
-const upload = multer({ storage: multer.memoryStorage() });
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 const sellerOtpPayloadGuard = createContentLengthGuard(
     parseInt(process.env.AUTH_MAX_PAYLOAD_BYTES || "16384", 10),
     "Verification payload too large",

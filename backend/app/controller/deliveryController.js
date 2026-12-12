@@ -281,6 +281,20 @@ export const requestWithdrawal = async (req, res) => {
                       qrImageUrl: rider.qrImageUrl || "",
                   };
 
+        // Two requests arriving together would both pass the "nothing pending"
+        // check below; only the one that takes this short lock may continue.
+        const locked = await Delivery.findOneAndUpdate(
+            { _id: deliveryBoyId, withdrawalLockedUntil: { $not: { $gt: new Date() } } },
+            { $set: { withdrawalLockedUntil: new Date(Date.now() + 15000) } },
+            { projection: { _id: 1 } },
+        );
+        if (!locked) {
+            return handleResponse(res, 409, "Your previous request is still being processed. Try again shortly.");
+        }
+        res.on("finish", () => {
+            Delivery.updateOne({ _id: deliveryBoyId }, { $unset: { withdrawalLockedUntil: 1 } }).catch(() => {});
+        });
+
         const transactions = await Transaction.find({
             user: deliveryBoyId,
             userModel: "Delivery",

@@ -1,7 +1,6 @@
 import crypto from "crypto";
 import jwt from "jsonwebtoken";
 import OtpSession from "./otp.model.js";
-import Admin from "../../models/admin.js";
 import Seller from "../../models/seller.js";
 import Customer from "../../models/customer.js";
 import Delivery from "../../models/delivery.js";
@@ -14,10 +13,10 @@ import {
 } from "../../utils/smsHelpers.js";
 import { useRealSMS } from "../../utils/otp.js";
 
-const SUPPORTED_USER_TYPES = ["Admin", "Seller", "Customer", "Delivery"];
+// Admins sign in with email + password only; never through this public endpoint.
+const SUPPORTED_USER_TYPES = ["Seller", "Customer", "Delivery"];
 const SUPPORTED_PURPOSES = ["LOGIN", "SIGNUP", "PASSWORD_RESET"];
 const USER_TYPE_CONFIG = {
-  Admin: { model: Admin, tokenRole: "admin" },
   Seller: { model: Seller, tokenRole: "seller" },
   Customer: { model: Customer, tokenRole: "customer" },
   Delivery: { model: Delivery, tokenRole: "delivery" },
@@ -115,7 +114,7 @@ async function sendSmsViaMsg91({ mobile, otp }) {
 function buildToken(account, userType) {
   const config = USER_TYPE_CONFIG[userType];
   return jwt.sign(
-    { id: account._id, role: config.tokenRole },
+    { id: account._id, role: config.tokenRole, sv: account.sessionVersion || 0 },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRES_IN || "7d" },
   );
@@ -142,7 +141,9 @@ async function markAccountVerified(account, userType) {
 
   account.lastLogin = new Date();
 
-  if ("isVerified" in account) {
+  // For riders and sellers `isVerified` means "approved by admin"; proving the
+  // phone must not grant it.
+  if (userType === "Customer" && "isVerified" in account) {
     account.isVerified = true;
   }
   if (userType === "Seller" && "phoneVerified" in account) {
@@ -198,7 +199,7 @@ export async function sendSmsOtp({ mobile, userType, purpose, ipAddress = "unkno
     provider: smsResult.provider,
   };
 
-  if (mockEnabled) {
+  if (mockEnabled && process.env.NODE_ENV !== "production") {
     response.mockOtp = otp;
   }
 
@@ -274,7 +275,18 @@ export async function verifySmsOtp({ mobile, otp, userType, purpose, ipAddress =
   let sanitizedAccount = null;
 
   if (account && (purpose === "LOGIN" || purpose === "PASSWORD_RESET")) {
+    if (account.isActive === false || account.applicationStatus === "draft") {
+      const error = new Error("This account cannot sign in. Please contact support.");
+      error.statusCode = 403;
+      throw error;
+    }
     const verifiedAccount = await markAccountVerified(account, userType);
+    // Same single-session rule as the app login: older devices are signed out.
+    if (userType === "Customer" || userType === "Delivery") {
+      const { bumpOwnSession } = await import("../../services/sessionService.js");
+      const { model, tokenRole } = USER_TYPE_CONFIG[userType];
+      verifiedAccount.sessionVersion = await bumpOwnSession(model, verifiedAccount._id, tokenRole);
+    }
     token = buildToken(verifiedAccount, userType);
     sanitizedAccount = sanitizeAccount(verifiedAccount);
   }

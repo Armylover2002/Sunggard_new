@@ -92,6 +92,7 @@ jest.unstable_mockModule("../app/services/mapsRouteService.js", () => ({
 }));
 jest.unstable_mockModule("../app/services/parcelRazorpayService.js", () => ({
   createParcelCodRemitRazorpayOrder: jest.fn(),
+  verifyParcelRazorpaySignature: jest.fn(),
 }));
 jest.unstable_mockModule("../app/services/porter/porterPaymentService.js", () => ({
   openBookingPayment,

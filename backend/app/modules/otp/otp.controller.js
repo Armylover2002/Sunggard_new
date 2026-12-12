@@ -5,7 +5,7 @@ import { sendSmsOtp, verifySmsOtp } from "./otp.service.js";
 const sendOtpSchema = Joi.object({
   mobile: Joi.string().trim().required(),
   userType: Joi.string()
-    .valid("Admin", "Seller", "Customer", "Delivery")
+    .valid("Seller", "Customer", "Delivery")
     .required(),
   purpose: Joi.string()
     .valid("LOGIN", "SIGNUP", "PASSWORD_RESET")
@@ -16,7 +16,7 @@ const verifyOtpSchema = Joi.object({
   mobile: Joi.string().trim().required(),
   otp: Joi.string().trim().pattern(/^\d{4}$/).required(),
   userType: Joi.string()
-    .valid("Admin", "Seller", "Customer", "Delivery")
+    .valid("Seller", "Customer", "Delivery")
     .required(),
   purpose: Joi.string()
     .valid("LOGIN", "SIGNUP", "PASSWORD_RESET")

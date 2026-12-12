@@ -105,22 +105,22 @@ router.param("parcelId", (req, res, next, value) => {
    CUSTOMER API ROUTES
    ========================================================================== */
 router.post("/calculate-fare", verifyToken, calculateFare);
-router.get("/coupons/available", verifyToken, requireActiveCustomer, getAvailableCoupons);
-router.post("/coupon/validate", verifyToken, requireActiveCustomer, validateBookingCoupon);
-router.post("/create", verifyToken, requireActiveCustomer, createParcel);
-router.post("/verify-payment", verifyToken, verifyParcelPayment);
+router.get("/coupons/available", verifyToken, allowRoles("customer", "user"), requireActiveCustomer, getAvailableCoupons);
+router.post("/coupon/validate", verifyToken, allowRoles("customer", "user"), requireActiveCustomer, validateBookingCoupon);
+router.post("/create", verifyToken, allowRoles("customer", "user"), requireActiveCustomer, createParcel);
+router.post("/verify-payment", verifyToken, allowRoles("customer", "user"), verifyParcelPayment);
 router.get("/booking-config", verifyToken, getBookingConfig);
-router.get("/history", verifyToken, getParcelHistory);
+router.get("/history", verifyToken, allowRoles("customer", "user"), getParcelHistory);
 router.get("/track/:id", verifyToken, trackParcel);
-router.get("/cancel-preview/:parcelId", verifyToken, getCancelPreview);
-router.post("/cancel/:parcelId", verifyToken, cancelParcelByCustomer);
+router.get("/cancel-preview/:parcelId", verifyToken, allowRoles("customer", "user"), getCancelPreview);
+router.post("/cancel/:parcelId", verifyToken, allowRoles("customer", "user"), cancelParcelByCustomer);
 router.get("/reviews", verifyToken, listPublicParcelReviews);
-router.get("/review/:parcelId", verifyToken, getMyParcelReview);
-router.post("/review", verifyToken, submitParcelReview);
+router.get("/review/:parcelId", verifyToken, allowRoles("customer", "user"), getMyParcelReview);
+router.post("/review", verifyToken, allowRoles("customer", "user"), submitParcelReview);
 // Rating the rider who delivered. "pending/latest" must stay above ":parcelId".
-router.get("/rider-rating/pending/latest", verifyToken, requireActiveCustomer, getPendingRiderRating);
-router.get("/rider-rating/:parcelId", verifyToken, requireActiveCustomer, getRiderRatingForParcel);
-router.post("/rider-rating", verifyToken, requireActiveCustomer, submitRiderRating);
+router.get("/rider-rating/pending/latest", verifyToken, allowRoles("customer", "user"), requireActiveCustomer, getPendingRiderRating);
+router.get("/rider-rating/:parcelId", verifyToken, allowRoles("customer", "user"), requireActiveCustomer, getRiderRatingForParcel);
+router.post("/rider-rating", verifyToken, allowRoles("customer", "user"), requireActiveCustomer, submitRiderRating);
 router.get("/couriers/for-location", verifyToken, listCouriersForLocation);
 router.get("/city-rates/destinations", verifyToken, listCityRateDestinations);
 

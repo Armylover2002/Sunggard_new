@@ -1,4 +1,9 @@
 export const handleResponse = (res, statusCode, message, data = {}) => {
+  // A malformed id is the caller's mistake, not a server error.
+  if (statusCode === 500 && /^Cast to /.test(String(message))) {
+    statusCode = 400;
+    message = "Invalid id or value";
+  }
   const success = statusCode >= 200 && statusCode < 300;
 
   const sanitize = (item) => {

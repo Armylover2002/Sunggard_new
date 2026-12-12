@@ -5,6 +5,7 @@ import { verifySocketToken } from "./socketAuth.js";
 import mongoose from "mongoose";
 import Ticket from "../models/ticket.js";
 import Delivery from "../models/delivery.js";
+import Parcel from "../models/parcel.js";
 import Customer from "../models/customer.js";
 
 let _io = null;
@@ -99,8 +100,18 @@ export const initSocket = (io) => {
       socket.join(`admin:${userId}`);
     }
 
-    socket.on("join_order", (orderId) => {
+    // The room carries the rider's live position, so only the booking's own
+    // customer, rider or seller (and admins) may listen.
+    socket.on("join_order", async (orderId) => {
       if (!orderId || typeof orderId !== "string") return;
+      if (socket.user?.role !== "admin") {
+        if (!mongoose.Types.ObjectId.isValid(orderId)) return;
+        const own = await Parcel.exists({
+          _id: orderId,
+          $or: [{ customerId: userId }, { deliveryPartnerId: userId }, { sellerId: userId }],
+        }).catch(() => null);
+        if (!own) return;
+      }
       socket.join(`order:${orderId}`);
     });
 
