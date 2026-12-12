@@ -257,7 +257,7 @@ const ParcelDetail = () => {
           <p className="mt-1 text-[13px] text-sg-ink">
             {parcel.cancelReason || "This booking was cancelled."}
           </p>
-          {parcel.cancellation?.at && (
+          {parcel.cancellation?.paidAmount > 0 && (
             <p className="mt-1 text-[13px] text-sg-ink">
               Paid ₹{parcel.cancellation.paidAmount} · Cancellation charge ₹{parcel.cancellation.chargeAmount} (
               {parcel.cancellation.percent}%) · Refund ₹{parcel.cancellation.refundAmount}

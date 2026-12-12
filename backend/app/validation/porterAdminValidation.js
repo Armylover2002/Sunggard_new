@@ -94,6 +94,7 @@ export const adminUpdateParcelPricingSchema = Joi.object({
   riderPerKmRate: money(10000),
   cancellation: Joi.object({
     enabled: Joi.boolean(),
+    allowCod: Joi.boolean(),
     afterAcceptPercent: Joi.number().min(0).max(100),
     afterArrivalPercent: Joi.number().min(0).max(100),
   }),

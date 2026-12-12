@@ -677,6 +677,7 @@ const AdminParcelDashboard = () => {
         packageCategories: pricing.packageCategories,
         cancellation: {
           enabled: Boolean(pricing.cancellation.enabled),
+          allowCod: Boolean(pricing.cancellation.allowCod),
           afterAcceptPercent: Number(pricing.cancellation.afterAcceptPercent) || 0,
           afterArrivalPercent: Number(pricing.cancellation.afterArrivalPercent) || 0,
         },
@@ -1538,8 +1539,8 @@ const AdminParcelDashboard = () => {
                   <div className="p-5 border-b border-slate-100">
                     <h2 className="text-base font-black text-slate-800">Customer Cancellation Charges</h2>
                     <p className="text-xs text-slate-400 mt-1">
-                      Applies to prepaid (online / wallet) couriers cancelled after a rider accepts. Cancelling before
-                      acceptance is always free.
+                      The percentages apply to prepaid (online / wallet) couriers cancelled after a rider accepts.
+                      Cancelling before acceptance is always free.
                     </p>
                   </div>
                   <div className="p-5 space-y-4">
@@ -1550,6 +1551,15 @@ const AdminParcelDashboard = () => {
                         onChange={(e) => setPricing((p) => ({ ...p, cancellation: { ...p.cancellation, enabled: e.target.checked } }))}
                       />
                       Allow customers to cancel after a rider accepts
+                    </label>
+                    <label className="flex items-center gap-2 text-sm font-bold text-slate-700">
+                      <input
+                        type="checkbox"
+                        disabled={!pricing.cancellation.enabled}
+                        checked={Boolean(pricing.cancellation.allowCod)}
+                        onChange={(e) => setPricing((p) => ({ ...p, cancellation: { ...p.cancellation, allowCod: e.target.checked } }))}
+                      />
+                      Also allow cash on delivery bookings to cancel, free of charge
                     </label>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                       {[

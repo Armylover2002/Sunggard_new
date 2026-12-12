@@ -65,7 +65,12 @@ export async function quoteCancellation(parcel) {
 
   const method = String(parcel.paymentMethod || "").toUpperCase();
   if (method === "COD") {
-    return blocked("Cash on delivery couriers cannot be cancelled after a delivery partner has accepted");
+    // Nothing has been paid, so there is nothing to keep: free, if the admin allows it.
+    // A COD booking already paid at the doorstep needs a person to handle the money.
+    if (!rules.allowCod || parcel.paymentStatus === "PAID") {
+      return blocked("Cash on delivery couriers cannot be cancelled after a delivery partner has accepted");
+    }
+    return { allowed: true, stage, percent: 0, paidAmount: 0, chargeAmount: 0, refundAmount: 0, refundTo: "NONE" };
   }
   if (parcel.paymentStatus !== "PAID") {
     return blocked("Payment for this courier is not complete yet. Please contact support.");
@@ -136,7 +141,10 @@ export async function cancelAcceptedParcel({ parcel, customerId, acceptedChargeP
   if (!confirmed) {
     return {
       status: 409,
-      message: `Cancelling now keeps ₹${quote.chargeAmount} (${quote.percent}%). Please confirm to cancel.`,
+      message:
+        quote.refundTo === "NONE"
+          ? "Please confirm to cancel."
+          : `Cancelling now keeps ₹${quote.chargeAmount} (${quote.percent}%). Please confirm to cancel.`,
       result: { code: "CANCELLATION_CONFIRM_REQUIRED", quote },
     };
   }
@@ -204,7 +212,9 @@ export async function cancelAcceptedParcel({ parcel, customerId, acceptedChargeP
     updated.customerId,
     "customer",
     "Courier cancelled",
-    `₹${quote.chargeAmount} cancellation charge was kept. Refund: ₹${quote.refundAmount}.`,
+    quote.refundTo === "NONE"
+      ? "Your courier was cancelled. There is nothing to pay."
+      : `₹${quote.chargeAmount} cancellation charge was kept. Refund: ₹${quote.refundAmount}.`,
     updated._id,
   );
 

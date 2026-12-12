@@ -410,7 +410,9 @@ const ParcelSearchTrackingPage = () => {
       toast.success(
         refund?.attempted && !refund.ok
           ? "Cancelled. Your refund could not be sent automatically — our team will process it."
-          : `Cancelled. Refund: ₹${cancelQuote.refundAmount}`,
+          : cancelQuote.refundTo === "NONE"
+            ? "Courier cancelled. There is nothing to pay."
+            : `Cancelled. Refund: ₹${cancelQuote.refundAmount}`,
       );
       navigate("/parcel");
     } catch (error) {
@@ -722,6 +724,9 @@ const ParcelSearchTrackingPage = () => {
             (confirmingCancel ? (
               <div className="mt-4 rounded-2xl border border-red-200 bg-red-50 p-3.5 space-y-2" role="alertdialog" aria-label="Confirm cancellation">
                 <p className="text-xs font-black uppercase tracking-wider text-red-700">Cancel this courier?</p>
+                {cancelQuote.refundTo === "NONE" ? (
+                  <p className="text-sm font-semibold text-slate-700">Cash on delivery: no charge, nothing to pay.</p>
+                ) : (
                 <dl className="text-sm font-semibold text-slate-700 space-y-1">
                   <div className="flex justify-between"><dt>You paid</dt><dd>₹{cancelQuote.paidAmount}</dd></div>
                   <div className="flex justify-between text-red-700"><dt>Cancellation charge ({cancelQuote.percent}%)</dt><dd>− ₹{cancelQuote.chargeAmount}</dd></div>
@@ -730,6 +735,7 @@ const ParcelSearchTrackingPage = () => {
                     <dd>₹{cancelQuote.refundAmount}</dd>
                   </div>
                 </dl>
+                )}
                 <div className="flex gap-2">
                   <button type="button" onClick={() => setConfirmingCancel(false)} className="flex-1 py-2.5 rounded-xl border border-slate-300 bg-white text-xs font-black uppercase text-slate-700">
                     Keep courier

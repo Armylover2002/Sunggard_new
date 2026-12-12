@@ -110,6 +110,8 @@ const parcelConfigSchema = new mongoose.Schema(
      */
     cancellation: {
       enabled: { type: Boolean, default: false },
+      /** Free cancel of an accepted cash-on-delivery booking. */
+      allowCod: { type: Boolean, default: false },
       afterAcceptPercent: { type: Number, default: 0, min: 0, max: 100 },
       afterArrivalPercent: { type: Number, default: 0, min: 0, max: 100 },
     },

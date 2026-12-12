@@ -79,6 +79,16 @@ describe("cancellation rules", () => {
     expect((await quoteCancellation(parcel())).allowed).toBe(false);
   });
 
+  it("lets COD cancel free only when the admin allows it and nothing was paid", async () => {
+    config.mockResolvedValue({ cancellation: { enabled: true, allowCod: true, afterAcceptPercent: 10 } });
+    const cod = { paymentMethod: "COD", paymentStatus: "PENDING" };
+    expect(await quoteCancellation(parcel(cod))).toMatchObject({ allowed: true, percent: 0, refundAmount: 0 });
+    expect((await quoteCancellation(parcel({ ...cod, paymentStatus: "PAID" }))).allowed).toBe(false);
+    const out = await cancelAcceptedParcel({ parcel: parcel(cod), customerId: "c1", acceptedChargePercent: 0 });
+    expect(out.status).toBe(200);
+    expect(refund).toHaveBeenCalledWith(expect.objectContaining({ amountPaise: 0 }));
+  });
+
   it("keeps no money until the customer confirms the percentage shown", async () => {
     for (const sent of [undefined, 25]) {
       const out = await cancelAcceptedParcel({ parcel: parcel(), customerId: "c1", acceptedChargePercent: sent });

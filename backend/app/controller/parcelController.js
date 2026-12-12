@@ -1755,7 +1755,7 @@ export const adminUpdatePricingConfig = async (req, res) => {
     }
 
     if (cancellation !== undefined) {
-      for (const key of ["enabled", "afterAcceptPercent", "afterArrivalPercent"]) {
+      for (const key of ["enabled", "allowCod", "afterAcceptPercent", "afterArrivalPercent"]) {
         if (cancellation[key] !== undefined) config.set(`cancellation.${key}`, cancellation[key]);
       }
     }

@@ -12,7 +12,7 @@ Responses use the standard envelope: `{ success, error, message, result }`.
 | `PICKUP_REACHED` | Yes, if admin enabled it | "After arrival" % |
 | `PICKED_UP`, `OUT_FOR_DELIVERY`, `DELIVERED`, `CANCELLED` | No | |
 
-- Only prepaid bookings (`WALLET`, `UPI`, `CARD`). **COD cannot be cancelled after acceptance.**
+- Only prepaid bookings (`WALLET`, `UPI`, `CARD`). **COD can be cancelled after acceptance only if the admin turns it on, and it is free: the preview returns `"percent": 0, "refundTo": "NONE"`. Show "no charge" and send `{ "acceptedChargePercent": 0 }`.**
 - Wallet payments are refunded to the wallet. Online payments are refunded through Razorpay to the original method; the app does not call Razorpay for refunds.
 - Percentages are set by the admin. Never hard-code or calculate them in the app; show the numbers from the preview.
 
